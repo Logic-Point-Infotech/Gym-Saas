@@ -1,15 +1,15 @@
 // src/screens/SplashScreen.js
-import React, { useEffect } from 'react';
-import { View, Text, StyleSheet, Image, ActivityIndicator } from 'react-native';
+import React from 'react';
+import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import theme, { FONTS } from '../constants/theme';
 
 const SplashScreen = () => {
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={[styles.logoBox, { borderColor: theme.primary }]}>
-        <Text style={[styles.logoText, { color: theme.primary }]}>M</Text>
+        <Text style={[styles.logoText, { color: theme.primary }]}>V</Text>
       </View>
-      <Text style={[styles.title, { color: theme.heading }]}>MacroMate</Text>
+      <Text style={[styles.title, { color: theme.heading }]}>Vyayamai</Text>
       <Text style={[styles.subtitle, { color: theme.textSecondary }]}>Precision AI Fitness</Text>
       <ActivityIndicator size="large" color={theme.primary} style={styles.loader} />
     </View>
