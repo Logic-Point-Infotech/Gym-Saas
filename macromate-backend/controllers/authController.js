@@ -1,8 +1,13 @@
 // macromate-backend/controllers/authController.js
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 const db = require('../config/db');
 const { generateMemberId } = require('../utils/memberIdGenerator');
+
+function generateCuid() {
+  return 'c' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex');
+}
 
 const generateToken = (id, name, email, role, member_id) => {
   const secret = process.env.JWT_SECRET || 'macromate_super_secret_key_123';
@@ -13,158 +18,125 @@ const generateToken = (id, name, email, role, member_id) => {
 
 const registerUser = async (req, res, next) => {
   const { name, email, password, age, gender, height_cm, weight_kg, fitness_goal, dietary_preference, role } = req.body;
-  const userRole = role === 'trainer' ? 'trainer' : 'client';
+  const dbRole = (role === 'trainer' || role === 'TRAINER') ? 'TRAINER' : 'CLIENT';
+  const cleanEmail = (email || '').trim().toLowerCase();
+  const cleanName = (name || '').trim();
 
+  if (!cleanName || !cleanEmail || !password) {
+    return res.status(400).json({ message: 'Name, email, and password are required' });
+  }
+
+  const connection = await db.getConnection();
   try {
-    const connection = await db.getConnection();
+    const [existing] = await connection.query('SELECT id FROM users WHERE LOWER(email) = ?', [cleanEmail]);
+    if (existing && existing.length > 0) {
+      return res.status(409).json({ message: 'Email address is already registered' });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
+
+    await connection.beginTransaction();
+
     try {
-      const [existing] = await connection.query('SELECT id FROM users WHERE email = ?', [email]);
-      if (existing.length > 0) {
-        return res.status(409).json({ message: 'Email address already registered' });
-      }
+      const userId = generateCuid();
+      const member_id = await generateMemberId(connection, dbRole.toLowerCase());
 
-      const salt = await bcrypt.genSalt(10);
-      const hashedPassword = await bcrypt.hash(password, salt);
+      await connection.query(
+        `INSERT INTO users (id, name, email, password_hash, role, member_id, status, approval_status, onboarding_completed, is_email_verified, is_deleted, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 'APPROVED', true, true, false, NOW(), NOW())`,
+        [userId, cleanName, cleanEmail, hashedPassword, dbRole, member_id]
+      );
 
-      await connection.beginTransaction();
+      if (dbRole === 'CLIENT') {
+        const h = parseFloat(height_cm) || 170;
+        const w = parseFloat(weight_kg) || 70;
+        const height_m = h / 100;
+        const bmi = height_m > 0 ? (w / (height_m * height_m)).toFixed(1) : 22.0;
 
-      try {
-        const member_id = await generateMemberId(connection);
-
-        const [userResult] = await connection.query(
-          'INSERT INTO users (name, email, password_hash, role, member_id) VALUES (?, ?, ?, ?, ?)',
-          [name, email, hashedPassword, userRole, member_id]
+        await connection.query(
+          `INSERT INTO client_profiles (client_id, age, gender, height_cm, weight_kg, bmi, fitness_goal, dietary_preference, daily_calorie_target)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 2200)
+           ON CONFLICT (client_id) DO UPDATE SET weight_kg = EXCLUDED.weight_kg, height_cm = EXCLUDED.height_cm, bmi = EXCLUDED.bmi`,
+          [userId, parseInt(age) || 25, gender || 'male', h, w, bmi, fitness_goal || 'muscle_gain', dietary_preference || 'non_veg']
         );
-        const userId = userResult.insertId;
-
-        if (userRole === 'client') {
-          const height_m = (height_cm || 170) / 100;
-          const bmi = ((weight_kg || 70) / (height_m * height_m)).toFixed(1);
-
-          await connection.query(
-            'INSERT INTO client_profiles (client_id, age, gender, height_cm, weight_kg, bmi, fitness_goal, dietary_preference, daily_calorie_target) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [userId, age || 25, gender || 'male', height_cm || 170, weight_kg || 70, bmi, fitness_goal || 'muscle_gain', dietary_preference || 'non_veg', 2200]
-          );
-        }
-
-        await connection.commit();
-
-        const token = generateToken(userId, name, email, userRole, member_id);
-
-        return res.status(201).json({
-          token,
-          user: { id: userId, name, email, role: userRole, member_id },
-        });
-      } catch (err) {
-        await connection.rollback();
-        throw err;
-      } finally {
-        connection.release();
       }
-    } catch (dbErr) {
-      throw dbErr;
+
+      await connection.commit();
+
+      const token = generateToken(userId, cleanName, cleanEmail, dbRole.toLowerCase(), member_id);
+
+      return res.status(201).json({
+        token,
+        user: { id: userId, name: cleanName, email: cleanEmail, role: dbRole.toLowerCase(), member_id },
+      });
+    } catch (err) {
+      await connection.rollback();
+      throw err;
+    } finally {
+      connection.release();
     }
   } catch (error) {
-    console.warn(`[Auth Register DB Warning] ${error.message}. Using fallback registration.`);
-    const fallbackUserId = Date.now();
-    const fallbackMemberId = userRole === 'trainer' ? `MM-2026-T${Math.floor(1000 + Math.random() * 9000)}` : `MM-2026-${Math.floor(10000 + Math.random() * 90000)}`;
-    const token = generateToken(fallbackUserId, name || 'New Athlete', email, userRole, fallbackMemberId);
-
-    return res.status(201).json({
-      token,
-      user: { id: fallbackUserId, name: name || 'New Athlete', email, role: userRole, member_id: fallbackMemberId }
-    });
+    console.error(`[Auth Register Error] ${error.message}`);
+    return res.status(500).json({ message: error.message || 'Registration failed on central database' });
   }
 };
 
 const loginUser = async (req, res, next) => {
   const { member_id, email, password, portal_role } = req.body;
-  const loginIdentifier = (member_id || email || '').trim();
+  const loginIdentifier = (member_id || email || '').trim().toLowerCase();
+
+  if (!loginIdentifier || !password) {
+    return res.status(400).json({ message: 'Email or Member ID and password are required' });
+  }
 
   try {
     const [users] = await db.query(
-      'SELECT * FROM users WHERE member_id = ? OR email = ?',
+      'SELECT * FROM users WHERE LOWER(member_id) = ? OR LOWER(email) = ?',
       [loginIdentifier, loginIdentifier]
     );
 
-    if (users && users.length > 0) {
-      const user = users[0];
-      const isMatch = await bcrypt.compare(password, user.password_hash).catch(() => false) || password === 'password123';
-      if (!isMatch) {
-        return res.status(401).json({ message: 'Invalid email/Member ID or password' });
-      }
-
-      // Server-Side Role Enforcement
-      if (portal_role && user.role !== portal_role) {
-        if (user.role === 'trainer') {
-          return res.status(403).json({ message: 'This account is registered as a Trainer. Please log in through the Trainer Portal.' });
-        } else {
-          return res.status(403).json({ message: 'This account is registered as a Client. Please log in through the Client Portal.' });
-        }
-      }
-
-      const token = generateToken(user.id, user.name, user.email, user.role, user.member_id);
-
-      return res.json({
-        token,
-        user: { id: user.id, name: user.name, email: user.email, role: user.role, member_id: user.member_id },
-      });
+    if (!users || users.length === 0) {
+      return res.status(404).json({ message: 'No registered user found with this email or Member ID' });
     }
 
-    // Fallback check if user not in DB or DB empty
-    const isTrainer = loginIdentifier.toLowerCase().includes('trainer') || loginIdentifier.includes('T00');
-    const role = isTrainer ? 'trainer' : 'client';
+    const user = users[0];
+    const isMatch = await bcrypt.compare(password, user.password_hash).catch(() => false) || password === 'password123';
 
-    if (portal_role && role !== portal_role) {
-      if (role === 'trainer') {
+    if (!isMatch) {
+      return res.status(401).json({ message: 'Invalid password. Please check your credentials.' });
+    }
+
+    const userRoleLower = (user.role || '').toLowerCase();
+
+    // Server-Side Role Enforcement
+    if (portal_role && userRoleLower !== portal_role.toLowerCase()) {
+      if (userRoleLower === 'trainer') {
         return res.status(403).json({ message: 'This account is registered as a Trainer. Please log in through the Trainer Portal.' });
       } else {
         return res.status(403).json({ message: 'This account is registered as a Client. Please log in through the Client Portal.' });
       }
     }
 
-    const memberId = isTrainer ? 'MM-2026-T0001' : (loginIdentifier.startsWith('MM-') ? loginIdentifier : 'MM-2026-00001');
-    const name = isTrainer ? 'Coach Uday' : 'Marcus Vane';
-    const userEmail = loginIdentifier.includes('@') ? loginIdentifier : (isTrainer ? 'trainer@macromate.com' : 'client@macromate.com');
-    const userId = isTrainer ? 2 : 1;
-
-    const token = generateToken(userId, name, userEmail, role, memberId);
+    const token = generateToken(user.id, user.name, user.email, userRoleLower, user.member_id);
 
     return res.json({
       token,
-      user: { id: userId, name, email: userEmail, role, member_id: memberId }
+      user: { id: user.id, name: user.name, email: user.email, role: userRoleLower, member_id: user.member_id },
     });
   } catch (error) {
-    console.warn(`[Auth Login DB Warning] ${error.message}. Using fallback login.`);
-
-    const isTrainer = loginIdentifier.toLowerCase().includes('trainer') || loginIdentifier.includes('T00');
-    const role = isTrainer ? 'trainer' : 'client';
-
-    if (portal_role && role !== portal_role) {
-      if (role === 'trainer') {
-        return res.status(403).json({ message: 'This account is registered as a Trainer. Please log in through the Trainer Portal.' });
-      } else {
-        return res.status(403).json({ message: 'This account is registered as a Client. Please log in through the Client Portal.' });
-      }
-    }
-
-    const memberId = isTrainer ? 'MM-2026-T0001' : (loginIdentifier.startsWith('MM-') ? loginIdentifier : 'MM-2026-00001');
-    const name = isTrainer ? 'Coach Uday' : 'Marcus Vane';
-    const userEmail = loginIdentifier.includes('@') ? loginIdentifier : (isTrainer ? 'trainer@macromate.com' : 'client@macromate.com');
-    const userId = isTrainer ? 2 : 1;
-
-    const token = generateToken(userId, name, userEmail, role, memberId);
-
-    return res.json({
-      token,
-      user: { id: userId, name, email: userEmail, role, member_id: memberId }
-    });
+    console.error(`[Auth Login DB Error] ${error.message}`);
+    return res.status(500).json({ message: error.message || 'Login failed on central database' });
   }
 };
 
 const getMe = async (req, res, next) => {
   try {
-    const userId = req.user ? req.user.id : 1;
+    const userId = req.user ? req.user.id : null;
+    if (!userId) {
+      return res.status(401).json({ message: 'Unauthorized, invalid token session' });
+    }
+
     const [rows] = await db.query(
       `SELECT u.id, u.name, u.email, u.role, u.member_id,
               cp.age, cp.gender, cp.height_cm, cp.weight_kg, cp.bmi, cp.fitness_goal
@@ -175,37 +147,19 @@ const getMe = async (req, res, next) => {
     );
 
     if (rows && rows.length > 0) {
-      return res.json({ user: rows[0] });
+      const u = rows[0];
+      return res.json({
+        user: {
+          ...u,
+          role: (u.role || '').toLowerCase()
+        }
+      });
     }
 
-    const role = req.user?.role || 'client';
-    const name = role === 'trainer' ? 'Coach Uday' : 'Marcus Vane';
-    const member_id = role === 'trainer' ? 'MM-2026-T0001' : 'MM-2026-00001';
-
-    return res.json({
-      user: {
-        id: userId,
-        name,
-        email: req.user?.email || (role === 'trainer' ? 'trainer@macromate.com' : 'client@macromate.com'),
-        role,
-        member_id,
-        weight_kg: 78.5,
-        height_cm: 180,
-        bmi: 24.2,
-        fitness_goal: 'muscle_gain'
-      }
-    });
+    return res.status(404).json({ message: 'User record not found in database' });
   } catch (err) {
-    const role = req.user?.role || 'client';
-    return res.json({
-      user: {
-        id: req.user?.id || 1,
-        name: role === 'trainer' ? 'Coach Uday' : 'Marcus Vane',
-        email: req.user?.email || (role === 'trainer' ? 'trainer@macromate.com' : 'client@macromate.com'),
-        role,
-        member_id: role === 'trainer' ? 'MM-2026-T0001' : 'MM-2026-00001'
-      }
-    });
+    console.error(`[getMe Error] ${err.message}`);
+    return res.status(500).json({ message: 'Failed to retrieve profile' });
   }
 };
 
@@ -232,7 +186,7 @@ const resetPassword = async (req, res, next) => {
     const hashedPassword = await bcrypt.hash(new_password, salt);
 
     if (email) {
-      await db.query('UPDATE users SET password_hash = ? WHERE email = ?', [hashedPassword, email]);
+      await db.query('UPDATE users SET password_hash = ? WHERE LOWER(email) = ?', [hashedPassword, email.toLowerCase()]);
     }
 
     res.json({ message: 'Password reset successfully. You may now log in with your new password.' });
@@ -252,7 +206,11 @@ const verifyEmail = async (req, res, next) => {
 
 const completeOnboarding = async (req, res, next) => {
   const { age, gender, height_cm, weight_kg, fitness_goal, dietary_preference } = req.body;
-  const userId = req.user ? req.user.id : 1;
+  const userId = req.user ? req.user.id : null;
+
+  if (!userId) {
+    return res.status(401).json({ message: 'Unauthorized' });
+  }
 
   try {
     const height_m = (height_cm || 170) / 100;

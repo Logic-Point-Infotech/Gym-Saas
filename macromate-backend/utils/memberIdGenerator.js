@@ -1,28 +1,29 @@
 // macromate-backend/utils/memberIdGenerator.js
-const generateMemberId = async (connection) => {
+const generateMemberId = async (connection, role = 'client') => {
   const currentYear = new Date().getFullYear();
-  const prefix = `MM-${currentYear}-`;
+  const isTrainer = role === 'trainer';
+  const prefix = isTrainer ? `MM-${currentYear}-T` : `MM-${currentYear}-`;
 
   const [rows] = await connection.query(
-    'SELECT member_id FROM users WHERE member_id LIKE ? ORDER BY id DESC',
+    'SELECT member_id FROM users WHERE member_id LIKE ? ORDER BY member_id DESC LIMIT 10',
     [`${prefix}%`]
   );
 
-  let nextNumber = 1;
-  for (const row of rows) {
-    if (row.member_id) {
-      const parts = row.member_id.split('-');
-      if (parts.length === 3) {
-        const numPart = parseInt(parts[2], 10);
-        if (!isNaN(numPart)) {
-          nextNumber = numPart + 1;
-          break;
+  let maxSeq = 0;
+  if (rows && rows.length > 0) {
+    for (const row of rows) {
+      if (row.member_id) {
+        const match = row.member_id.match(/\d+$/);
+        if (match) {
+          const num = parseInt(match[0], 10);
+          if (num > maxSeq) maxSeq = num;
         }
       }
     }
   }
 
-  const paddedNumber = String(nextNumber).padStart(5, '0');
+  const nextNumber = maxSeq + 1;
+  const paddedNumber = String(nextNumber).padStart(isTrainer ? 4 : 5, '0');
   return `${prefix}${paddedNumber}`;
 };
 
