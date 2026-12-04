@@ -41,7 +41,7 @@ async function apiRequest(endpoint, method = 'GET', data = null, customHeaders =
 
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 45000);
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
     config.signal = controller.signal;
 
     const response = await fetch(url, config);
@@ -69,7 +69,7 @@ async function apiRequest(endpoint, method = 'GET', data = null, customHeaders =
   } catch (error) {
     console.error(`[API Exception] ${method} ${url} - ${error.message}`);
     if (error.name === 'AbortError') {
-      throw new Error('Server request timed out. If your backend is hosted on Render, it may be waking up from cold start. Please try again in a moment.');
+      throw new Error('Connection timed out. Please check your internet connection and try again.');
     }
     throw error;
   }

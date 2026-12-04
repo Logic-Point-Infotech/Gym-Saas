@@ -28,8 +28,26 @@ const registerUser = async (req, res, next) => {
 
   const connection = await db.getConnection();
   try {
-    const [existing] = await connection.query('SELECT id FROM users WHERE LOWER(email) = ?', [cleanEmail]);
+    const [existing] = await connection.query('SELECT id, role, member_id, name FROM users WHERE LOWER(email) = ?', [cleanEmail]);
     if (existing && existing.length > 0) {
+      const existingUser = existing[0];
+      const existingRole = (existingUser.role || '').toUpperCase();
+
+      if (existingRole === dbRole) {
+        return res.status(409).json({ message: `This email is already registered as a ${dbRole === 'TRAINER' ? 'Trainer' : 'Client'}. Please sign in.` });
+      }
+
+      // Allow a Client account to upgrade/associate as Trainer
+      if (existingRole === 'CLIENT' && dbRole === 'TRAINER') {
+        await connection.query("UPDATE users SET role = 'TRAINER' WHERE id = ?", [existingUser.id]);
+        const token = generateToken(existingUser.id, existingUser.name, cleanEmail, 'trainer', existingUser.member_id);
+        return res.status(200).json({
+          message: 'Account updated to Trainer portal successfully.',
+          token,
+          user: { id: existingUser.id, name: existingUser.name, email: cleanEmail, role: 'trainer', member_id: existingUser.member_id }
+        });
+      }
+
       return res.status(409).json({ message: 'Email address is already registered' });
     }
 
@@ -97,7 +115,7 @@ const loginUser = async (req, res, next) => {
     );
 
     if (!users || users.length === 0) {
-      return res.status(404).json({ message: 'No registered user found with this email or Member ID' });
+      return res.status(404).json({ message: 'No registered account found with this email or Member ID' });
     }
 
     const user = users[0];
