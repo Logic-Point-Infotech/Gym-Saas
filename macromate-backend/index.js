@@ -34,7 +34,7 @@ try {
 // Root Route Welcome Handler
 app.get('/', (req, res) => {
   res.json({
-    name: 'MacroMate Backend API',
+    name: 'Vyayamai Backend API',
     version: '1.0.0',
     status: 'online',
     health_check: '/api/health',
@@ -51,6 +51,9 @@ const workoutRoutes = require('./routes/workoutRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const attendanceRoutes = require('./routes/attendanceRoutes');
 const trainerApiRoutes = require('./routes/trainerApiRoutes');
+const membershipRoutes = require('./routes/membershipRoutes');
+const trainerDiscoveryRoutes = require('./routes/trainerDiscoveryRoutes');
+const dietRoutes = require('./routes/dietRoutes');
 
 // Mount Routes
 app.use('/api/auth', authRoutes);
@@ -60,11 +63,14 @@ app.use('/api/nutrition', nutritionRoutes);
 app.use('/api/workout', workoutRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/attendance', attendanceRoutes);
+app.use('/api/memberships', membershipRoutes);
+app.use('/api/trainers', trainerDiscoveryRoutes);
+app.use('/api/diet', dietRoutes);
 app.use('/api', trainerApiRoutes);
 
 // Health Check
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date() });
+  res.json({ status: 'ok', brand: 'Vyayamai', timestamp: new Date() });
 });
 
 // Global Error Handler

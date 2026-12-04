@@ -4,81 +4,84 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import SplashScreen from '../screens/SplashScreen';
 import RoleSelectionScreen from '../screens/RoleSelectionScreen';
 import AuthNavigator from './AuthNavigator';
+import TrainerAuthNavigator from '../trainer/navigation/TrainerAuthNavigator';
 import TabNavigator from './TabNavigator';
 import TrainerTabNavigator from '../trainer/navigation/TrainerTabNavigator';
-import TrainerLoginScreen from '../trainer/screens/TrainerLoginScreen';
-import TrainerRegisterScreen from '../trainer/screens/TrainerRegisterScreen';
 import NotificationsScreen from '../screens/NotificationsScreen';
 import HealthReportScreen from '../screens/HealthReportScreen';
 import BloodReportScreen from '../screens/BloodReportScreen';
 import DietPlanScreen from '../screens/DietPlanScreen';
 import TrainerScreen from '../screens/TrainerScreen';
 import WorkoutScreen from '../screens/WorkoutScreen';
-import { AuthContext } from '../context/AuthContext';
+import MembershipScreen from '../screens/MembershipScreen';
+import TrainerDiscoveryScreen from '../screens/TrainerDiscoveryScreen';
+import { AuthContext, AUTH_STATES } from '../context/AuthContext';
 
 const Stack = createNativeStackNavigator();
 
 const AppNavigator = () => {
-  const { isLoading, userToken, activeRole, selectRole } = useContext(AuthContext);
+  const { authState, activeRole, selectRole } = useContext(AuthContext);
 
-  if (isLoading) {
+  if (authState === AUTH_STATES.INITIALIZING) {
     return <SplashScreen />;
   }
 
-  // 1. Role Selection Screen (before any login)
-  if (!activeRole) {
+  // 1. Role Selection Screen (before selecting role)
+  if (authState === AUTH_STATES.UNAUTHENTICATED && !activeRole) {
     return <RoleSelectionScreen />;
   }
 
-  // 2. Trainer Portal Flow
-  if (activeRole === 'trainer') {
-    if (userToken == null) {
-      return (
-        <Stack.Navigator screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="TrainerLogin" component={TrainerLoginScreen} />
-          <Stack.Screen name="TrainerRegister" component={TrainerRegisterScreen} />
-        </Stack.Navigator>
-      );
+  // 2. Unauthenticated Flows
+  if (authState === AUTH_STATES.UNAUTHENTICATED) {
+    if (activeRole === 'trainer') {
+      return <TrainerAuthNavigator />;
     }
+    return <AuthNavigator />;
+  }
+
+  // 3. Trainer Authenticated Flow
+  if (authState === AUTH_STATES.TRAINER_AUTHENTICATED) {
     return <TrainerTabNavigator onSwitchRole={() => selectRole(null)} />;
   }
 
-  // 3. Client App Flow
+  // 4. Client Authenticated Flow
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
-      {userToken == null ? (
-        <Stack.Screen name="Auth" component={AuthNavigator} />
-      ) : (
-        <>
-          <Stack.Screen name="Main" component={TabNavigator} />
-          <Stack.Screen
-            name="Notifications"
-            component={NotificationsScreen}
-            options={{ headerShown: true, title: 'Notifications' }}
-          />
-          <Stack.Screen
-            name="HealthReport"
-            component={HealthReportScreen}
-          />
-          <Stack.Screen
-            name="BloodReport"
-            component={BloodReportScreen}
-          />
-          <Stack.Screen
-            name="DietPlan"
-            component={DietPlanScreen}
-          />
-          <Stack.Screen
-            name="Trainer"
-            component={TrainerScreen}
-          />
-          <Stack.Screen
-            name="WorkoutDetail"
-            component={WorkoutScreen}
-            options={{ headerShown: true, title: 'Workout Routine' }}
-          />
-        </>
-      )}
+      <Stack.Screen name="Main" component={TabNavigator} />
+      <Stack.Screen
+        name="Notifications"
+        component={NotificationsScreen}
+        options={{ headerShown: true, title: 'Notifications' }}
+      />
+      <Stack.Screen
+        name="HealthReport"
+        component={HealthReportScreen}
+      />
+      <Stack.Screen
+        name="BloodReport"
+        component={BloodReportScreen}
+      />
+      <Stack.Screen
+        name="DietPlan"
+        component={DietPlanScreen}
+      />
+      <Stack.Screen
+        name="Trainer"
+        component={TrainerScreen}
+      />
+      <Stack.Screen
+        name="Membership"
+        component={MembershipScreen}
+      />
+      <Stack.Screen
+        name="TrainerDiscovery"
+        component={TrainerDiscoveryScreen}
+      />
+      <Stack.Screen
+        name="WorkoutDetail"
+        component={WorkoutScreen}
+        options={{ headerShown: true, title: 'Workout Routine' }}
+      />
     </Stack.Navigator>
   );
 };

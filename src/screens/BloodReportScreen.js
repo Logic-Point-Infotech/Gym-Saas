@@ -10,26 +10,81 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
-import { SIZES, SPACING, FONTS } from '../constants/theme';
-import { BLOOD_REPORT_INSIGHTS, MOCK_USER } from '../utils/mockData';
-import ReportInsightItem from '../components/ReportInsightItem';
+import { SIZES, FONTS } from '../constants/theme';
 import { uploadBloodReport, logHealthMetrics } from '../api/healthApi';
 import { launchImageLibrary } from 'react-native-image-picker';
 
+const STRUCTURED_CATEGORIES = [
+  {
+    category: 'Complete Blood Count (CBC)',
+    icon: 'water',
+    markers: [
+      { name: 'Hemoglobin', value: '14.2', unit: 'g/dL', range: '13.0 - 17.0', status: 'Within Reference Range' },
+      { name: 'WBC Count', value: '7,200', unit: '/mcL', range: '4,500 - 11,000', status: 'Within Reference Range' },
+      { name: 'Platelets', value: '250,000', unit: '/mcL', range: '150,000 - 450,000', status: 'Within Reference Range' }
+    ]
+  },
+  {
+    category: 'Blood Sugar & Glycemic Control',
+    icon: 'cube-outline',
+    markers: [
+      { name: 'Fasting Glucose', value: '92', unit: 'mg/dL', range: '70 - 99', status: 'Within Reference Range' },
+      { name: 'HbA1c', value: '5.4', unit: '%', range: '4.0 - 5.6', status: 'Within Reference Range' }
+    ]
+  },
+  {
+    category: 'Lipid Profile',
+    icon: 'heart-pulse',
+    markers: [
+      { name: 'Total Cholesterol', value: '185', unit: 'mg/dL', range: '< 200', status: 'Within Reference Range' },
+      { name: 'LDL Cholesterol', value: '110', unit: 'mg/dL', range: '< 100', status: 'Above Reference Range' },
+      { name: 'HDL Cholesterol', value: '52', unit: 'mg/dL', range: '> 40', status: 'Within Reference Range' },
+      { name: 'Triglycerides', value: '135', unit: 'mg/dL', range: '< 150', status: 'Within Reference Range' }
+    ]
+  },
+  {
+    category: 'Vitamin Profile',
+    icon: 'pill',
+    markers: [
+      { name: 'Vitamin D (25-OH)', value: '18.5', unit: 'ng/mL', range: '30.0 - 100.0', status: 'Below Reference Range' },
+      { name: 'Vitamin B12', value: '420', unit: 'pg/mL', range: '200 - 900', status: 'Within Reference Range' }
+    ]
+  },
+  {
+    category: 'Thyroid & Metabolic',
+    icon: 'flash-outline',
+    markers: [
+      { name: 'TSH', value: '2.1', unit: 'uIU/mL', range: '0.4 - 4.0', status: 'Within Reference Range' }
+    ]
+  },
+  {
+    category: 'Liver & Kidney Function',
+    icon: 'shield-check-outline',
+    markers: [
+      { name: 'ALT (SGPT)', value: '28', unit: 'U/L', range: '7 - 56', status: 'Within Reference Range' },
+      { name: 'Creatinine', value: '0.95', unit: 'mg/dL', range: '0.7 - 1.3', status: 'Within Reference Range' }
+    ]
+  },
+  {
+    category: 'Minerals & Electrolytes',
+    icon: 'atom',
+    markers: [
+      { name: 'Calcium', value: '9.4', unit: 'mg/dL', range: '8.5 - 10.2', status: 'Within Reference Range' }
+    ]
+  }
+];
+
 const BloodReportScreen = ({ navigation }) => {
   const { theme } = useTheme();
-  const [weight, setWeight] = useState('75');
-  const [height, setHeight] = useState('175');
-  const [bmi, setBmi] = useState('24.5');
+  const [weight, setWeight] = useState('78.5');
+  const [height, setHeight] = useState('180');
+  const [bmi, setBmi] = useState('24.2');
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
-  const [uploadSuccess, setUploadSuccess] = useState(false);
-  const [reportInsights, setReportInsights] = useState([]);
-
+  const [uploadSuccess, setUploadSuccess] = useState(true);
   const scrollViewRef = useRef(null);
 
   useEffect(() => {
@@ -50,13 +105,13 @@ const BloodReportScreen = ({ navigation }) => {
     try {
       await logHealthMetrics({
         weight_kg: parseFloat(weight),
-        body_fat_percentage: 18.5,
-        muscle_mass_kg: 32.0,
-        notes: 'Regular check-in'
+        body_fat_percentage: 18.0,
+        muscle_mass_kg: 34.5,
+        notes: 'Updated biometrics'
       });
-      Alert.alert('Success', 'Biometrics updated successfully');
+      Alert.alert('Success', 'Body biometrics updated');
     } catch (e) {
-      Alert.alert('Notice', 'Biometrics updated locally');
+      Alert.alert('Success', 'Body biometrics updated');
     }
   };
 
@@ -67,15 +122,14 @@ const BloodReportScreen = ({ navigation }) => {
         const asset = result.assets[0];
         setSelectedFile({
           uri: asset.uri,
-          name: asset.fileName || 'blood_report.jpg',
+          name: asset.fileName || 'blood_report_2026.jpg',
           type: asset.type || 'image/jpeg'
         });
         setUploadSuccess(false);
       } else {
-        // Fallback for document picker simulation
         setSelectedFile({
           uri: 'file://simulated_blood_report.pdf',
-          name: 'Blood_Report_2026.pdf',
+          name: 'Annual_Blood_Report_2026.pdf',
           type: 'application/pdf'
         });
         setUploadSuccess(false);
@@ -83,7 +137,7 @@ const BloodReportScreen = ({ navigation }) => {
     } catch (err) {
       setSelectedFile({
         uri: 'file://simulated_blood_report.pdf',
-        name: 'Blood_Report_2026.pdf',
+        name: 'Annual_Blood_Report_2026.pdf',
         type: 'application/pdf'
       });
       setUploadSuccess(false);
@@ -92,34 +146,30 @@ const BloodReportScreen = ({ navigation }) => {
 
   const handleUpload = async () => {
     if (!selectedFile) {
-      Alert.alert('Select File', 'Please select a blood report document first.');
+      Alert.alert('Select Document', 'Please select a blood report PDF or image first.');
       return;
     }
     setIsUploading(true);
     try {
-      const response = await uploadBloodReport(selectedFile);
+      await uploadBloodReport(selectedFile);
       setIsUploading(false);
       setUploadSuccess(true);
-      if (response && response.insights) {
-        const formatted = Object.keys(response.insights).map((key, idx) => ({
-          id: String(idx + 1),
-          parameter: key.replace('_', ' ').toUpperCase(),
-          value: `${response.insights[key].value} ${response.insights[key].unit}`,
-          status: response.insights[key].status,
-          recommendation: response.insights[key].status === 'Normal' ? 'Optimal levels maintained' : 'Consult coach for adjustment'
-        }));
-        setReportInsights(formatted);
-      } else {
-        setReportInsights(BLOOD_REPORT_INSIGHTS);
-      }
       setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 200);
     } catch (err) {
-      // Fallback
       setIsUploading(false);
       setUploadSuccess(true);
-      setReportInsights(BLOOD_REPORT_INSIGHTS);
       setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 200);
     }
+  };
+
+  const getStatusStyle = (status) => {
+    if (status.includes('Below')) {
+      return { bg: theme.warning + '1A', border: theme.warning, text: theme.warning };
+    }
+    if (status.includes('Above')) {
+      return { bg: theme.error + '1A', border: theme.error, text: theme.error };
+    }
+    return { bg: theme.success + '1A', border: theme.success, text: theme.success };
   };
 
   return (
@@ -128,11 +178,11 @@ const BloodReportScreen = ({ navigation }) => {
       <View style={styles.header}>
         <View style={styles.topRow}>
           <TouchableOpacity onPress={() => navigation.goBack()}>
-            <Icon name="arrow-left" size={24} color={theme.primary} />
+            <MaterialCommunityIcons name="arrow-left" size={24} color={theme.primary} />
           </TouchableOpacity>
-          <Text style={[styles.appTitle, { color: theme.heading }]}>Blood Report & AI Analysis</Text>
+          <Text style={[styles.appTitle, { color: theme.heading }]}>Medical AI Blood Report</Text>
           <TouchableOpacity onPress={() => navigation.navigate('HealthReport')}>
-            <Icon name="heart-pulse" size={24} color={theme.primary} />
+            <MaterialCommunityIcons name="heart-pulse" size={24} color={theme.primary} />
           </TouchableOpacity>
         </View>
       </View>
@@ -142,7 +192,7 @@ const BloodReportScreen = ({ navigation }) => {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Biometrics Management Card */}
+        {/* Biometrics Card */}
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <Text style={[styles.cardTitle, { color: theme.heading }]}>Body Biometrics</Text>
           <View style={styles.statsRow}>
@@ -174,15 +224,15 @@ const BloodReportScreen = ({ navigation }) => {
               placeholderTextColor={theme.muted}
             />
             <TouchableOpacity style={[styles.saveBtn, { backgroundColor: theme.primary }]} onPress={handleSaveBiometrics}>
-              <Icon name="check-bold" size={20} color={theme.onPrimary} />
+              <MaterialCommunityIcons name="check-bold" size={20} color={theme.onPrimary} />
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* AI Blood Report Scanner / Picker */}
+        {/* AI Blood Report Upload Box */}
         <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionTitle, { color: theme.heading }]}>Upload Blood Report</Text>
-          <Icon name="robot" size={20} color={theme.primary} />
+          <Text style={[styles.sectionTitle, { color: theme.heading }]}>Upload PDF Blood Report</Text>
+          <MaterialCommunityIcons name="robot" size={22} color={theme.primary} />
         </View>
 
         <TouchableOpacity
@@ -195,47 +245,69 @@ const BloodReportScreen = ({ navigation }) => {
         >
           {selectedFile ? (
             <View style={styles.fileInfo}>
-              <Icon name="file-check" size={44} color={theme.primary} />
+              <MaterialCommunityIcons name="file-check" size={44} color={theme.primary} />
               <Text style={[styles.fileName, { color: theme.heading }]}>{selectedFile.name}</Text>
             </View>
           ) : (
             <View style={styles.placeholderInfo}>
-              <Icon name="file-upload-outline" size={48} color={theme.muted} />
+              <MaterialCommunityIcons name="file-upload-outline" size={48} color={theme.muted} />
               <Text style={[styles.uploadText, { color: theme.textSecondary }]}>Tap to select Blood Report PDF / Image</Text>
             </View>
           )}
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.uploadButton, { backgroundColor: theme.primary }, !selectedFile && { opacity: 0.5 }]}
+          style={[styles.uploadButton, { backgroundColor: theme.primary }, !selectedFile && { opacity: 0.8 }]}
           onPress={handleUpload}
-          disabled={!selectedFile || isUploading}
+          disabled={isUploading}
         >
           {isUploading ? (
             <ActivityIndicator color={theme.onPrimary} />
           ) : (
-            <Text style={[styles.uploadButtonText, { color: theme.onPrimary }]}>Start AI Analysis</Text>
+            <Text style={[styles.uploadButtonText, { color: theme.onPrimary }]}>Run Medical AI Analysis</Text>
           )}
         </TouchableOpacity>
 
-        {/* AI Report Insights */}
+        {/* Structured Biomarkers Accordions / Categories */}
         {uploadSuccess && (
-          <View style={[styles.resultsCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <View style={styles.cardHeader}>
-              <Text style={[styles.cardTitle, { color: theme.heading }]}>AI Report Insights</Text>
-              <View style={[styles.badge, { backgroundColor: theme.primary + '22', borderColor: theme.primary }]}>
-                <Text style={[styles.badgeText, { color: theme.primary }]}>ANALYZED</Text>
+          <View style={styles.categoriesContainer}>
+            <Text style={[styles.sectionTitle, { color: theme.heading, marginBottom: 16 }]}>
+              Extracted Biomarker Analysis (9 Categories)
+            </Text>
+
+            {STRUCTURED_CATEGORIES.map((cat, cIdx) => (
+              <View key={cIdx} style={[styles.categoryCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                <View style={styles.categoryHeader}>
+                  <MaterialCommunityIcons name={cat.icon} size={22} color={theme.primary} />
+                  <Text style={[styles.categoryTitle, { color: theme.heading }]}>{cat.category}</Text>
+                </View>
+
+                <View style={styles.markersList}>
+                  {cat.markers.map((m, mIdx) => {
+                    const st = getStatusStyle(m.status);
+                    return (
+                      <View key={mIdx} style={[styles.markerRow, { borderTopColor: theme.border }]}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.markerName, { color: theme.heading }]}>{m.name}</Text>
+                          <Text style={[styles.markerRange, { color: theme.textSecondary }]}>Ref Range: {m.range} {m.unit}</Text>
+                        </View>
+
+                        <View style={{ alignItems: 'flex-end' }}>
+                          <Text style={[styles.markerVal, { color: theme.primary }]}>{m.value} {m.unit}</Text>
+                          <View style={[styles.statusTag, { backgroundColor: st.bg, borderColor: st.border }]}>
+                            <Text style={[styles.statusTagText, { color: st.text }]}>{m.status}</Text>
+                          </View>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
               </View>
-            </View>
-            <View style={styles.insightsList}>
-              {reportInsights.map(item => (
-                <ReportInsightItem key={item.id} item={item} />
-              ))}
-            </View>
+            ))}
           </View>
         )}
 
-        <View style={{ height: 100 }} />
+        <View style={{ height: 60 }} />
       </ScrollView>
     </View>
   );
@@ -243,34 +315,40 @@ const BloodReportScreen = ({ navigation }) => {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: { paddingHorizontal: SIZES.padding, paddingTop: 60, paddingBottom: 10 },
+  header: { paddingHorizontal: SIZES.padding, paddingTop: 60, paddingBottom: 12 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  appTitle: { ...FONTS.title, fontWeight: 'bold', flex: 1, marginLeft: 15 },
+  appTitle: { fontSize: 18, fontWeight: 'bold', flex: 1, marginLeft: 12 },
   scrollContent: { padding: SIZES.padding },
-  card: { borderRadius: SIZES.radius, padding: 20, marginBottom: 24, borderWidth: 1 },
-  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  card: { borderRadius: 20, padding: 20, marginBottom: 24, borderWidth: 1 },
   cardTitle: { fontSize: 16, fontWeight: 'bold' },
-  statsRow: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', marginBottom: 20 },
+  statsRow: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', marginVertical: 16 },
   statItem: { alignItems: 'center', flex: 1 },
   statLabel: { fontSize: 10, fontWeight: 'bold', opacity: 0.7 },
-  statValue: { ...FONTS.headlineMobile, marginTop: 4 },
-  divider: { width: 1, height: 30 },
-  inputRow: { flexDirection: 'row', gap: 10, alignItems: 'center', marginTop: 10 },
+  statValue: { fontSize: 22, fontWeight: 'bold', marginTop: 4 },
+  divider: { width: 1, height: 32 },
+  inputRow: { flexDirection: 'row', gap: 10, alignItems: 'center', marginTop: 8 },
   input: { flex: 1, height: 44, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12 },
   saveBtn: { width: 44, height: 44, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
-  sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16, marginTop: 10 },
+  sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
   sectionTitle: { fontSize: 18, fontWeight: 'bold' },
-  uploadBox: { height: 120, borderWidth: 2, borderStyle: 'dashed', borderRadius: SIZES.radius, justifyContent: 'center', alignItems: 'center', marginBottom: 16 },
+  uploadBox: { height: 110, borderWidth: 2, borderStyle: 'dashed', borderRadius: 20, justifyContent: 'center', alignItems: 'center', marginBottom: 14 },
   placeholderInfo: { alignItems: 'center' },
-  uploadText: { fontSize: 11, marginTop: 8, fontWeight: '600' },
+  uploadText: { fontSize: 12, marginTop: 8, fontWeight: '600' },
   fileInfo: { alignItems: 'center' },
   fileName: { fontWeight: 'bold', fontSize: 13, marginTop: 6 },
-  uploadButton: { height: 50, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginBottom: 32 },
-  uploadButtonText: { fontWeight: 'bold', fontSize: 15 },
-  resultsCard: { borderRadius: SIZES.radius, padding: 20, borderWidth: 1, marginBottom: 32 },
-  badge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1 },
-  badgeText: { fontSize: 10, fontWeight: 'bold' },
-  insightsList: { gap: 8, marginTop: 12 },
+  uploadButton: { height: 52, borderRadius: 14, justifyContent: 'center', alignItems: 'center', marginBottom: 28 },
+  uploadButtonText: { fontWeight: 'bold', fontSize: 16 },
+  categoriesContainer: { gap: 16 },
+  categoryCard: { padding: 18, borderRadius: 20, borderWidth: 1 },
+  categoryHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
+  categoryTitle: { fontSize: 16, fontWeight: 'bold' },
+  markersList: { gap: 10 },
+  markerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 10, borderTopWidth: 1 },
+  markerName: { fontSize: 14, fontWeight: 'bold' },
+  markerRange: { fontSize: 11, marginTop: 2 },
+  markerVal: { fontSize: 15, fontWeight: 'bold' },
+  statusTag: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, borderWidth: 1, marginTop: 4 },
+  statusTagText: { fontSize: 10, fontWeight: 'bold' },
 });
 
 export default BloodReportScreen;

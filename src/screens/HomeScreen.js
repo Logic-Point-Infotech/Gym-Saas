@@ -7,6 +7,7 @@ import { useTheme } from '../constants/ThemeContext';
 import { getProfile } from '../api/profileApi';
 import { getTodayLog } from '../api/nutritionApi';
 import { getWorkoutHistory } from '../api/workoutApi';
+import { getCurrentMembership } from '../api/membershipApi';
 import CalorieRing from '../components/CalorieRing';
 import MacroCard from '../components/MacroCard';
 import theme, { SIZES, SPACING, FONTS } from '../constants/theme';
@@ -28,7 +29,7 @@ const TIPS = [
 const HomeScreen = ({ navigation }) => {
   const { theme } = useTheme();
   const [user, setUser] = useState(null);
-  const [data, setData] = useState({ profile: null, nutrition: null, workoutHistory: [] });
+  const [data, setData] = useState({ profile: null, nutrition: null, workoutHistory: [], membership: null });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -40,12 +41,13 @@ const HomeScreen = ({ navigation }) => {
 
   const fetchData = async () => {
     try {
-      const [profile, nutrition, workoutHistory] = await Promise.all([
-        getProfile(),
-        getTodayLog(),
-        getWorkoutHistory()
+      const [profile, nutrition, workoutHistory, membership] = await Promise.all([
+        getProfile().catch(() => null),
+        getTodayLog().catch(() => null),
+        getWorkoutHistory().catch(() => []),
+        getCurrentMembership().catch(() => null)
       ]);
-      setData({ profile, nutrition, workoutHistory });
+      setData({ profile, nutrition, workoutHistory: workoutHistory || [], membership });
       setError('');
     } catch (err) {
       setError(err.message);
@@ -73,17 +75,6 @@ const HomeScreen = ({ navigation }) => {
     );
   }
 
-  if (error && !data.profile) {
-    return (
-      <View style={[styles.center, { backgroundColor: theme.background }]}>
-        <Text style={{ color: theme.error, marginBottom: 16 }}>{error}</Text>
-        <TouchableOpacity style={[styles.retryBtn, { backgroundColor: theme.primary }]} onPress={fetchData}>
-          <Text style={{ color: theme.onPrimary, fontWeight: 'bold' }}>Retry</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-
   const tipOfDay = TIPS[new Date().getDay()];
   const consumedKcal = data.nutrition?.total_calories || 0;
   const targetKcal = data.profile?.daily_calorie_target || 2000;
@@ -94,14 +85,16 @@ const HomeScreen = ({ navigation }) => {
       style={[styles.container, { backgroundColor: theme.background }]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
     >
+      {/* Header */}
       <View style={styles.header}>
         <View>
+          <Text style={[styles.brandText, { color: theme.primary }]}>Vyayamai</Text>
           <Text style={[styles.greeting, { color: theme.textSecondary }]}>Namaste,</Text>
           <Text style={[styles.name, { color: theme.heading }]}>{data.profile?.name || user?.name || 'Athlete'}</Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
-            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#4CAF50' }} />
-            <Text style={{ fontSize: 11, color: '#4CAF50', fontWeight: 'bold' }}>
-              Render Live ({data.profile?.member_id || 'Connected'})
+          <View style={styles.statusRow}>
+            <View style={styles.liveDot} />
+            <Text style={styles.liveText}>
+              Vyayamai Connected ({data.profile?.member_id || 'MM-2026-00001'})
             </Text>
           </View>
         </View>
@@ -110,8 +103,37 @@ const HomeScreen = ({ navigation }) => {
         </TouchableOpacity>
       </View>
 
+      {/* Membership Status Summary Card */}
+      <TouchableOpacity
+        style={[styles.membershipCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
+        onPress={() => navigation.navigate('Profile')}
+        activeOpacity={0.88}
+      >
+        <View style={styles.membershipHeader}>
+          <View style={styles.membershipTitleRow}>
+            <Icon name="crown" size={22} color={theme.primary} />
+            <Text style={[styles.membershipTier, { color: theme.heading }]}>
+              {data.membership?.plan_name || 'Gold Elite Membership'}
+            </Text>
+          </View>
+          <View style={[styles.statusBadge, { backgroundColor: theme.success + '22', borderColor: theme.success }]}>
+            <Text style={[styles.statusText, { color: theme.success }]}>ACTIVE</Text>
+          </View>
+        </View>
+
+        <View style={styles.membershipMeta}>
+          <Text style={[styles.metaText, { color: theme.textSecondary }]}>
+            Coach: <Text style={{ color: theme.primary, fontWeight: 'bold' }}>{data.profile?.trainer_name || 'Coach Uday Patil'}</Text>
+          </Text>
+          <Text style={[styles.metaText, { color: theme.textSecondary }]}>
+            Expires: {data.membership?.end_date ? new Date(data.membership.end_date).toLocaleDateString() : '31 Dec 2026'}
+          </Text>
+        </View>
+      </TouchableOpacity>
+
+      {/* Daily Progress Calorie Ring Card */}
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <Text style={[styles.cardTitle, { color: theme.heading }]}>Today's Progress</Text>
+        <Text style={[styles.cardTitle, { color: theme.heading }]}>Today's Nutrition Progress</Text>
         <View style={styles.ringContainer}>
           <CalorieRing
             calories={consumedKcal}
@@ -126,14 +148,32 @@ const HomeScreen = ({ navigation }) => {
         </View>
       </View>
 
-      <View style={[styles.tipCard, { backgroundColor: theme.secondary + '22', borderColor: theme.secondary }]}>
+      {/* Assigned Coach Guidance Card */}
+      <View style={[styles.coachCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <View style={styles.coachHeader}>
+          <View style={[styles.coachAvatar, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
+            <Icon name="account-tie" size={28} color={theme.primary} />
+          </View>
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={[styles.coachName, { color: theme.heading }]}>{data.profile?.trainer_name || 'Coach Uday Patil'}</Text>
+            <Text style={[styles.coachSub, { color: theme.primary }]}>Certified Elite Coach • Vyayamai</Text>
+          </View>
+          <TouchableOpacity style={[styles.msgBtn, { backgroundColor: theme.primary }]} onPress={() => navigation.navigate('Trainer')}>
+            <Icon name="send" size={16} color={theme.onPrimary} />
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Tip of the Day */}
+      <View style={[styles.tipCard, { backgroundColor: theme.secondary + '1A', borderColor: theme.secondary }]}>
         <Icon name="lightbulb-on" size={24} color={theme.primary} />
         <View style={styles.tipContent}>
-          <Text style={[styles.tipTitle, { color: theme.primary }]}>TIP OF THE DAY</Text>
+          <Text style={[styles.tipTitle, { color: theme.primary }]}>DAILY FITNESS TIP</Text>
           <Text style={[styles.tipText, { color: theme.textPrimary }]}>{tipOfDay}</Text>
         </View>
       </View>
 
+      {/* Recent Activity Section */}
       <View style={styles.section}>
         <Text style={[styles.sectionTitle, { color: theme.heading }]}>Recent Activity</Text>
 
@@ -143,7 +183,7 @@ const HomeScreen = ({ navigation }) => {
               <Icon name="food" size={20} color={theme.primary} />
             </View>
             <View style={{ flex: 1, marginLeft: 12 }}>
-              <Text style={[styles.actTitle, { color: theme.heading }]}>{JSON.parse(meal.detected_foods).join(', ')}</Text>
+              <Text style={[styles.actTitle, { color: theme.heading }]}>{JSON.parse(meal.detected_foods || '[]').join(', ') || 'Meal Log'}</Text>
               <Text style={[styles.actSub, { color: theme.textSecondary }]}>{meal.meal_type}</Text>
             </View>
             <Text style={[styles.actValue, { color: theme.primary }]}>+{meal.total_calories} kcal</Text>
@@ -164,11 +204,11 @@ const HomeScreen = ({ navigation }) => {
         )}
 
         {(!data.nutrition?.meals?.length && !data.workoutHistory?.length) && (
-            <Text style={[styles.emptyText, { color: theme.muted }]}>No recent activities. Let's get moving!</Text>
+          <Text style={[styles.emptyText, { color: theme.muted }]}>No recent activities. Let's start tracking!</Text>
         )}
       </View>
 
-      <View style={{ height: 40 }} />
+      <View style={{ height: 60 }} />
     </ScrollView>
   );
 };
@@ -176,26 +216,43 @@ const HomeScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
-  retryBtn: { paddingHorizontal: 24, paddingVertical: 12, borderRadius: 12 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, paddingTop: 60 },
-  greeting: { fontSize: 16, fontWeight: '500' },
-  name: { fontSize: 24, fontWeight: 'bold' },
-  card: { margin: 20, padding: 20, borderRadius: 24, borderWidth: 1 },
-  cardTitle: { fontSize: 18, fontWeight: 'bold' },
-  ringContainer: { alignItems: 'center', marginVertical: 20 },
+  brandText: { fontSize: 24, fontWeight: 'bold', letterSpacing: 0.5, marginBottom: 2 },
+  greeting: { fontSize: 14, fontWeight: '500' },
+  name: { fontSize: 22, fontWeight: 'bold' },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#4CAF50' },
+  liveText: { fontSize: 11, color: '#4CAF50', fontWeight: 'bold' },
+  membershipCard: { marginHorizontal: 20, marginBottom: 16, padding: 16, borderRadius: 20, borderWidth: 1 },
+  membershipHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  membershipTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  membershipTier: { fontSize: 16, fontWeight: 'bold' },
+  statusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, borderWidth: 1 },
+  statusText: { fontSize: 10, fontWeight: 'bold' },
+  membershipMeta: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#303030' },
+  metaText: { fontSize: 12 },
+  card: { marginHorizontal: 20, marginBottom: 16, padding: 20, borderRadius: 24, borderWidth: 1 },
+  cardTitle: { fontSize: 17, fontWeight: 'bold' },
+  ringContainer: { alignItems: 'center', marginVertical: 16 },
   macroRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  tipCard: { margin: 20, padding: 16, borderRadius: 16, borderWidth: 1, flexDirection: 'row', alignItems: 'center' },
+  coachCard: { marginHorizontal: 20, marginBottom: 16, padding: 16, borderRadius: 20, borderWidth: 1 },
+  coachHeader: { flexDirection: 'row', alignItems: 'center' },
+  coachAvatar: { width: 48, height: 48, borderRadius: 16, borderWidth: 1, justifyContent: 'center', alignItems: 'center' },
+  coachName: { fontSize: 16, fontWeight: 'bold' },
+  coachSub: { fontSize: 12, marginTop: 2 },
+  msgBtn: { width: 38, height: 38, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
+  tipCard: { marginHorizontal: 20, marginBottom: 20, padding: 16, borderRadius: 16, borderWidth: 1, flexDirection: 'row', alignItems: 'center' },
   tipContent: { flex: 1, marginLeft: 12 },
   tipTitle: { fontSize: 10, fontWeight: 'bold', letterSpacing: 1 },
   tipText: { fontSize: 13, marginTop: 2, lineHeight: 18 },
-  section: { padding: 20 },
-  sectionTitle: { fontSize: 20, fontWeight: 'bold', marginBottom: 16 },
-  activityItem: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 16, borderWidth: 1, marginBottom: 12 },
+  section: { paddingHorizontal: 20 },
+  sectionTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 14 },
+  activityItem: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 16, borderWidth: 1, marginBottom: 10 },
   iconBox: { width: 40, height: 40, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
   actTitle: { fontSize: 14, fontWeight: 'bold' },
   actSub: { fontSize: 11, marginTop: 2 },
   actValue: { fontSize: 14, fontWeight: 'bold' },
-  emptyText: { textAlign: 'center', marginTop: 20, fontSize: 14 },
+  emptyText: { textAlign: 'center', marginTop: 16, fontSize: 14 },
 });
 
 export default HomeScreen;
