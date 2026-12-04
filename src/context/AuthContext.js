@@ -27,13 +27,13 @@ export const AuthProvider = ({ children }) => {
       const userData = await AsyncStorage.getItem(STORAGE_KEYS.USER);
       const savedRole = await AsyncStorage.getItem('macromate_active_role');
       if (token) {
+        const parsedUser = userData ? JSON.parse(userData) : null;
         setUserToken(token);
-        setUser(userData ? JSON.parse(userData) : null);
-        if (savedRole) {
-          setActiveRole(savedRole);
-        }
+        setUser(parsedUser);
+        // Ensure activeRole matches stored user's role
+        const actualRole = parsedUser?.role === 'trainer' ? 'trainer' : 'client';
+        setActiveRole(savedRole || actualRole);
       } else {
-        // First launch or logged out: force Role Selection!
         setActiveRole(null);
       }
     } catch (e) {
@@ -44,6 +44,12 @@ export const AuthProvider = ({ children }) => {
   };
 
   const selectRole = async (role) => {
+    // If resetting role or switching to a role that does not match logged in user, clear token & user!
+    if (!role || (user && user.role !== role)) {
+      setUserToken(null);
+      setUser(null);
+      await AsyncStorage.multiRemove([STORAGE_KEYS.TOKEN, STORAGE_KEYS.USER]);
+    }
     setActiveRole(role);
     if (role) {
       await AsyncStorage.setItem('macromate_active_role', role);
