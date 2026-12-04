@@ -1,11 +1,19 @@
 // macromate-backend/routes/nutritionRoutes.js
 const express = require('express');
 const router = express.Router();
-const { getTodayLog, logMeal, getNutritionHistory } = require('../controllers/nutritionController');
+const multer = require('multer');
+const upload = multer({ dest: '/tmp/uploads/' });
+const {
+  getTodayLog,
+  logMeal,
+  getNutritionHistory,
+  analyzeMealImage
+} = require('../controllers/nutritionController');
 const { protect } = require('../middlewares/authMiddleware');
 
 router.get('/log/today', protect, getTodayLog);
 router.post('/meal', protect, logMeal);
 router.get('/history', protect, getNutritionHistory);
+router.post('/analyze-image', protect, upload.single('image'), analyzeMealImage);
 
 module.exports = router;
