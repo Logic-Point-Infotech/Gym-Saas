@@ -1,20 +1,20 @@
 // src/screens/RoleSelectionScreen.js
 import React, { useContext } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, SafeAreaView } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
-import theme, { SIZES, FONTS } from '../constants/theme';
+import theme, { SIZES } from '../constants/theme';
 import { AuthContext } from '../context/AuthContext';
 
 const RoleSelectionScreen = () => {
   const { selectRole } = useContext(AuthContext);
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <Text style={[styles.title, { color: theme.primary }]}>MacroMate</Text>
           <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-            Select your portal to proceed
+            Select your portal to continue
           </Text>
         </View>
 
@@ -22,64 +22,64 @@ const RoleSelectionScreen = () => {
           {/* Client Role Option */}
           <TouchableOpacity
             style={[styles.roleCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
-            activeOpacity={0.85}
+            activeOpacity={0.88}
             onPress={() => selectRole('client')}
           >
             <View style={[styles.iconBox, { backgroundColor: theme.primary + '1A', borderColor: theme.primary + '33' }]}>
-              <MaterialCommunityIcons name="account" size={36} color={theme.primary} />
+              <MaterialCommunityIcons name="account-heart" size={38} color={theme.primary} />
             </View>
             <View style={styles.cardInfo}>
               <Text style={[styles.roleTitle, { color: theme.heading }]}>Client Portal</Text>
               <Text style={[styles.roleDesc, { color: theme.textSecondary }]}>
-                Track daily macros, meal camera AI scans, workout logs, blood reports & progress.
+                Track daily calories, AI meal camera scans, workout set logging, blood reports & assigned coach plans.
               </Text>
             </View>
             <View style={[styles.actionBtn, { backgroundColor: theme.primary }]}>
-              <Text style={[styles.actionBtnText, { color: theme.onPrimary }]}>Enter as Client</Text>
-              <MaterialCommunityIcons name="arrow-right" size={18} color={theme.onPrimary} />
+              <Text style={[styles.actionBtnText, { color: theme.onPrimary }]}>Continue as Client</Text>
+              <MaterialCommunityIcons name="arrow-right" size={20} color={theme.onPrimary} />
             </View>
           </TouchableOpacity>
 
           {/* Trainer Role Option */}
           <TouchableOpacity
             style={[styles.roleCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
-            activeOpacity={0.85}
+            activeOpacity={0.88}
             onPress={() => selectRole('trainer')}
           >
             <View style={[styles.iconBox, { backgroundColor: theme.secondary + '1A', borderColor: theme.secondary + '33' }]}>
-              <MaterialCommunityIcons name="account-tie" size={36} color={theme.secondary} />
+              <MaterialCommunityIcons name="account-tie-hat" size={38} color={theme.secondary} />
             </View>
             <View style={styles.cardInfo}>
               <Text style={[styles.roleTitle, { color: theme.heading }]}>Trainer Portal</Text>
               <Text style={[styles.roleDesc, { color: theme.textSecondary }]}>
-                Manage member plans, risk scoring, Gemini AI daily briefings, and client allocations.
+                Manage member clients, assign workout routines, Gemini AI daily briefings, and automated risk scoring.
               </Text>
             </View>
             <View style={[styles.actionBtn, { backgroundColor: theme.surface, borderColor: theme.secondary, borderWidth: 1 }]}>
-              <Text style={[styles.actionBtnText, { color: theme.heading }]}>Enter as Trainer</Text>
-              <MaterialCommunityIcons name="arrow-right" size={18} color={theme.heading} />
+              <Text style={[styles.actionBtnText, { color: theme.heading }]}>Continue as Trainer</Text>
+              <MaterialCommunityIcons name="arrow-right" size={20} color={theme.heading} />
             </View>
           </TouchableOpacity>
         </View>
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { padding: SIZES.padding, paddingTop: 80, flexGrow: 1, justifyContent: 'center' },
-  header: { marginBottom: 40, alignItems: 'center' },
-  title: { fontSize: 36, fontWeight: 'bold' },
+  content: { padding: SIZES.padding, paddingTop: 40, flexGrow: 1, justifyContent: 'center' },
+  header: { marginBottom: 36, alignItems: 'center' },
+  title: { fontSize: 38, fontWeight: 'bold', letterSpacing: 0.5 },
   subtitle: { fontSize: 16, marginTop: 8 },
   cardContainer: { gap: 20 },
   roleCard: { padding: 24, borderRadius: 24, borderWidth: 1 },
-  iconBox: { width: 64, height: 64, borderRadius: 20, borderWidth: 1, justifyContent: 'center', alignItems: 'center', marginBottom: 16 },
+  iconBox: { width: 68, height: 68, borderRadius: 22, borderWidth: 1, justifyContent: 'center', alignItems: 'center', marginBottom: 16 },
   cardInfo: { marginBottom: 20 },
   roleTitle: { fontSize: 22, fontWeight: 'bold', marginBottom: 8 },
-  roleDesc: { fontSize: 14, lineHeight: 20 },
-  actionBtn: { height: 50, borderRadius: 14, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
-  actionBtnText: { fontSize: 15, fontWeight: 'bold' },
+  roleDesc: { fontSize: 14, lineHeight: 22 },
+  actionBtn: { height: 52, borderRadius: 14, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  actionBtnText: { fontSize: 16, fontWeight: 'bold' },
 });
 
 export default RoleSelectionScreen;

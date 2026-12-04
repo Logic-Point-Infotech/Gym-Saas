@@ -13,30 +13,31 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { loginUser } from '../api/authApi';
-import theme, { SIZES, FONTS } from '../constants/theme';
+import theme, { SIZES } from '../constants/theme';
 import { AuthContext } from '../context/AuthContext';
 
 const LoginScreen = ({ navigation }) => {
   const { login, selectRole } = useContext(AuthContext);
   const [memberId, setMemberId] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const handleLogin = async () => {
     const cleanId = memberId.trim();
     if (!cleanId || !password) {
-      setError('Please fill in all fields');
+      setError('Please enter your Member ID/Email and password');
       return;
     }
 
     setLoading(true);
     setError('');
     try {
-      const data = await loginUser(cleanId, password);
+      const data = await loginUser(cleanId, password, 'client');
       await login(data.token, data.user);
     } catch (err) {
-      setError(err.message || 'Login failed');
+      setError(err.message || 'Invalid email/Member ID or password');
     } finally {
       setLoading(false);
     }
@@ -56,7 +57,7 @@ const LoginScreen = ({ navigation }) => {
         </View>
 
         <Text style={[styles.header, { color: theme.primary }]}>MacroMate</Text>
-        <Text style={[styles.subHeader, { color: theme.textSecondary }]}>Login to your fitness hub</Text>
+        <Text style={[styles.subHeader, { color: theme.textSecondary }]}>Client Portal Sign In</Text>
 
         <View style={styles.form}>
           <Text style={[styles.label, { color: theme.heading }]}>Member ID or Email</Text>
@@ -69,15 +70,26 @@ const LoginScreen = ({ navigation }) => {
             autoCapitalize="none"
           />
 
-          <Text style={[styles.label, { color: theme.heading }]}>Password</Text>
-          <TextInput
-            style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]}
-            placeholder="••••••••"
-            placeholderTextColor={theme.muted}
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-          />
+          <View style={styles.passwordHeader}>
+            <Text style={[styles.label, { color: theme.heading }]}>Password</Text>
+            <TouchableOpacity onPress={() => navigation.navigate('ForgotPassword')}>
+              <Text style={{ color: theme.primary, fontSize: 12, fontWeight: 'bold' }}>Forgot Password?</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.passwordWrapper}>
+            <TextInput
+              style={[styles.input, { flex: 1, backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]}
+              placeholder="••••••••"
+              placeholderTextColor={theme.muted}
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry={!showPassword}
+            />
+            <TouchableOpacity style={styles.eyeIcon} onPress={() => setShowPassword(!showPassword)}>
+              <MaterialCommunityIcons name={showPassword ? 'eye-off' : 'eye'} size={22} color={theme.textSecondary} />
+            </TouchableOpacity>
+          </View>
 
           {error ? <Text style={[styles.errorText, { color: theme.error }]}>{error}</Text> : null}
 
@@ -86,12 +98,12 @@ const LoginScreen = ({ navigation }) => {
             onPress={handleLogin}
             disabled={loading}
           >
-            {loading ? <ActivityIndicator color={theme.onPrimary} /> : <Text style={[styles.buttonText, { color: theme.onPrimary }]}>Login</Text>}
+            {loading ? <ActivityIndicator color={theme.onPrimary} /> : <Text style={[styles.buttonText, { color: theme.onPrimary }]}>Sign In</Text>}
           </TouchableOpacity>
 
           <TouchableOpacity onPress={() => navigation.navigate('Register')} style={styles.footerLink}>
             <Text style={[styles.linkText, { color: theme.textSecondary }]}>
-              Don't have an account? <Text style={{ color: theme.primary, fontWeight: 'bold' }}>Register</Text>
+              Don't have an account? <Text style={{ color: theme.primary, fontWeight: 'bold' }}>Register Here</Text>
             </Text>
           </TouchableOpacity>
         </View>
@@ -107,15 +119,18 @@ const styles = StyleSheet.create({
   roleSwitchBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, backgroundColor: 'rgba(232, 232, 64, 0.12)', borderWidth: 1, borderColor: 'rgba(232, 232, 64, 0.3)' },
   roleSwitchText: { fontSize: 12, fontWeight: 'bold' },
   header: { fontSize: 36, fontWeight: 'bold' },
-  subHeader: { fontSize: 16, marginBottom: 40 },
-  form: { gap: 20 },
-  label: { fontSize: 12, fontWeight: 'bold', textTransform: 'uppercase' },
-  input: { height: 56, borderWidth: 1, borderRadius: 12, paddingHorizontal: 16, fontSize: 16 },
+  subHeader: { fontSize: 16, marginBottom: 36 },
+  form: { gap: 16 },
+  label: { fontSize: 11, fontWeight: 'bold', textTransform: 'uppercase' },
+  passwordHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
+  passwordWrapper: { flexDirection: 'row', alignItems: 'center' },
+  input: { height: 54, borderWidth: 1, borderRadius: 12, paddingHorizontal: 16, fontSize: 15 },
+  eyeIcon: { position: 'absolute', right: 16 },
   errorText: { fontSize: 14, textAlign: 'center' },
-  button: { height: 56, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginTop: 20 },
+  button: { height: 54, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginTop: 12 },
   buttonText: { fontSize: 18, fontWeight: 'bold' },
-  footerLink: { marginTop: 24, alignItems: 'center' },
-  linkText: { fontSize: 15 },
+  footerLink: { marginTop: 20, alignItems: 'center' },
+  linkText: { fontSize: 14 },
 });
 
 export default LoginScreen;

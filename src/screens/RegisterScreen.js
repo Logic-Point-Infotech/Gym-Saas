@@ -1,5 +1,5 @@
 // src/screens/RegisterScreen.js
-import React, { useState, useContext } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -11,44 +11,91 @@ import {
   Platform,
   ScrollView,
 } from 'react-native';
+import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { registerUser } from '../api/authApi';
-import theme, { SIZES, FONTS } from '../constants/theme';
-import { AuthContext } from '../context/AuthContext';
+import theme, { SIZES } from '../constants/theme';
 
 const RegisterScreen = ({ navigation }) => {
-  const { login } = useContext(AuthContext);
+  const [step, setStep] = useState(1);
+
+  // Step 1: Account Info
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
-  const [age, setAge] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
+  // Step 2: Body Biometrics
+  const [age, setAge] = useState('25');
   const [gender, setGender] = useState('male');
-  const [height, setHeight] = useState('');
-  const [weight, setWeight] = useState('');
+  const [height, setHeight] = useState('175');
+  const [weight, setWeight] = useState('72');
+
+  // Step 3: Fitness & Dietary Preferences
   const [goal, setGoal] = useState('muscle_gain');
   const [diet, setDiet] = useState('non_veg');
+  const [activity, setActivity] = useState('active');
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleRegister = async () => {
-    if (!name || !email || !password || !age || !height || !weight) {
-      setError('All fields are required');
-      return;
+  const validateStep = (currentStep) => {
+    setError('');
+    if (currentStep === 1) {
+      if (!name.trim() || !email.trim() || !password) {
+        setError('Please fill in all required fields');
+        return false;
+      }
+      if (!email.includes('@')) {
+        setError('Please enter a valid email address');
+        return false;
+      }
+      if (password.length < 6) {
+        setError('Password must be at least 6 characters');
+        return false;
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match');
+        return false;
+      }
+    } else if (currentStep === 2) {
+      if (!age || !height || !weight) {
+        setError('Please enter valid age, height, and weight');
+        return false;
+      }
     }
+    return true;
+  };
 
+  const nextStep = () => {
+    if (validateStep(step)) {
+      setStep(prev => Math.min(prev + 1, 4));
+    }
+  };
+
+  const prevStep = () => {
+    setError('');
+    setStep(prev => Math.max(prev - 1, 1));
+  };
+
+  const handleRegister = async () => {
     setLoading(true);
     setError('');
     try {
       const data = await registerUser({
-        name, email, password,
-        age: parseInt(age),
+        name: name.trim(),
+        email: email.trim(),
+        password,
+        age: parseInt(age) || 25,
         gender,
-        height_cm: parseFloat(height),
-        weight_kg: parseFloat(weight),
+        height_cm: parseFloat(height) || 175,
+        weight_kg: parseFloat(weight) || 72,
         fitness_goal: goal,
-        dietary_preference: diet
+        dietary_preference: diet,
+        role: 'client'
       });
-      // Navigate to success screen instead of direct login
+
       navigation.navigate('RegistrationSuccess', {
         member_id: data.user.member_id,
         name: data.user.name,
@@ -56,21 +103,24 @@ const RegisterScreen = ({ navigation }) => {
         user: data.user
       });
     } catch (err) {
-      setError(err.message);
+      setError(err.message || 'Registration failed');
     } finally {
       setLoading(false);
     }
   };
 
-  const PickerOption = ({ label, value, activeValue, onPress }) => (
+  const OptionBtn = ({ label, value, activeValue, onPress }) => (
     <TouchableOpacity
       onPress={() => onPress(value)}
       style={[
         styles.pickerBtn,
-        { borderColor: theme.border, backgroundColor: activeValue === value ? theme.primary : theme.surface }
+        {
+          borderColor: activeValue === value ? theme.primary : theme.border,
+          backgroundColor: activeValue === value ? theme.primary + '22' : theme.surface
+        }
       ]}
     >
-      <Text style={{ color: activeValue === value ? theme.onPrimary : theme.textPrimary, fontSize: 12, fontWeight: 'bold' }}>
+      <Text style={{ color: activeValue === value ? theme.primary : theme.textPrimary, fontSize: 13, fontWeight: 'bold' }}>
         {label}
       </Text>
     </TouchableOpacity>
@@ -82,62 +132,144 @@ const RegisterScreen = ({ navigation }) => {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={[styles.header, { color: theme.primary }]}>Join MacroMate</Text>
-        <Text style={[styles.subHeader, { color: theme.textSecondary }]}>Start your transformation</Text>
+        <View style={styles.topBar}>
+          <TouchableOpacity style={styles.backBtn} onPress={step === 1 ? () => navigation.goBack() : prevStep}>
+            <MaterialCommunityIcons name="arrow-left" size={24} color={theme.primary} />
+            <Text style={[styles.backText, { color: theme.primary }]}>{step === 1 ? 'Login' : 'Back'}</Text>
+          </TouchableOpacity>
+          <Text style={[styles.stepText, { color: theme.textSecondary }]}>Step {step} of 4</Text>
+        </View>
+
+        {/* Step Progress Bar */}
+        <View style={styles.progressContainer}>
+          {[1, 2, 3, 4].map(s => (
+            <View
+              key={s}
+              style={[
+                styles.progressBar,
+                { backgroundColor: s <= step ? theme.primary : theme.border }
+              ]}
+            />
+          ))}
+        </View>
+
+        <Text style={[styles.header, { color: theme.primary }]}>
+          {step === 1 && 'Account Setup'}
+          {step === 2 && 'Body Biometrics'}
+          {step === 3 && 'Fitness Preferences'}
+          {step === 4 && 'Review & Complete'}
+        </Text>
+        <Text style={[styles.subHeader, { color: theme.textSecondary }]}>
+          {step === 1 && 'Create your athlete credentials'}
+          {step === 2 && 'Help us customize your macro & calorie targets'}
+          {step === 3 && 'Tailor your workout & nutrition recommendations'}
+          {step === 4 && 'Confirm your registration details'}
+        </Text>
 
         <View style={styles.form}>
-          <Text style={[styles.label, { color: theme.heading }]}>Full Name</Text>
-          <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} value={name} onChangeText={setName} />
+          {step === 1 && (
+            <>
+              <Text style={[styles.label, { color: theme.heading }]}>Full Name *</Text>
+              <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} placeholder="Marcus Vane" placeholderTextColor={theme.muted} value={name} onChangeText={setName} />
 
-          <Text style={[styles.label, { color: theme.heading }]}>Email</Text>
-          <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} value={email} onChangeText={setEmail} autoCapitalize="none" />
+              <Text style={[styles.label, { color: theme.heading }]}>Email Address *</Text>
+              <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} placeholder="marcus@macromate.com" placeholderTextColor={theme.muted} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" />
 
-          <Text style={[styles.label, { color: theme.heading }]}>Password</Text>
-          <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} value={password} onChangeText={setPassword} secureTextEntry />
+              <Text style={[styles.label, { color: theme.heading }]}>Phone Number</Text>
+              <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} placeholder="+91 9876543210" placeholderTextColor={theme.muted} value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
 
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.label, { color: theme.heading }]}>Age</Text>
-              <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} value={age} onChangeText={setAge} keyboardType="numeric" />
-            </View>
-            <View style={{ flex: 1, marginLeft: 16 }}>
-                <Text style={[styles.label, { color: theme.heading }]}>Gender</Text>
-                <View style={styles.pickerRow}>
-                    <PickerOption label="M" value="male" activeValue={gender} onPress={setGender} />
-                    <PickerOption label="F" value="female" activeValue={gender} onPress={setGender} />
+              <Text style={[styles.label, { color: theme.heading }]}>Password *</Text>
+              <View style={styles.passwordWrapper}>
+                <TextInput style={[styles.input, { flex: 1, backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} placeholder="••••••••" placeholderTextColor={theme.muted} value={password} onChangeText={setPassword} secureTextEntry={!showPassword} />
+                <TouchableOpacity style={styles.eyeIcon} onPress={() => setShowPassword(!showPassword)}>
+                  <MaterialCommunityIcons name={showPassword ? 'eye-off' : 'eye'} size={22} color={theme.textSecondary} />
+                </TouchableOpacity>
+              </View>
+
+              <Text style={[styles.label, { color: theme.heading }]}>Confirm Password *</Text>
+              <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} placeholder="••••••••" placeholderTextColor={theme.muted} value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry={!showPassword} />
+            </>
+          )}
+
+          {step === 2 && (
+            <>
+              <View style={styles.row}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.label, { color: theme.heading }]}>Age</Text>
+                  <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} value={age} onChangeText={setAge} keyboardType="numeric" />
                 </View>
-            </View>
-          </View>
+                <View style={{ flex: 1, marginLeft: 16 }}>
+                  <Text style={[styles.label, { color: theme.heading }]}>Gender</Text>
+                  <View style={styles.pickerRow}>
+                    <OptionBtn label="Male" value="male" activeValue={gender} onPress={setGender} />
+                    <OptionBtn label="Female" value="female" activeValue={gender} onPress={setGender} />
+                  </View>
+                </View>
+              </View>
 
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.label, { color: theme.heading }]}>Height (cm)</Text>
-              <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} value={height} onChangeText={setHeight} keyboardType="numeric" />
-            </View>
-            <View style={{ flex: 1, marginLeft: 16 }}>
-              <Text style={[styles.label, { color: theme.heading }]}>Weight (kg)</Text>
-              <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} value={weight} onChangeText={setWeight} keyboardType="numeric" />
-            </View>
-          </View>
+              <View style={styles.row}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.label, { color: theme.heading }]}>Height (cm)</Text>
+                  <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} value={height} onChangeText={setHeight} keyboardType="numeric" />
+                </View>
+                <View style={{ flex: 1, marginLeft: 16 }}>
+                  <Text style={[styles.label, { color: theme.heading }]}>Weight (kg)</Text>
+                  <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} value={weight} onChangeText={setWeight} keyboardType="numeric" />
+                </View>
+              </View>
+            </>
+          )}
 
-          <Text style={[styles.label, { color: theme.heading }]}>Goal</Text>
-          <View style={styles.pickerRow}>
-            <PickerOption label="Fat Loss" value="fat_loss" activeValue={goal} onPress={setGoal} />
-            <PickerOption label="Muscle Gain" value="muscle_gain" activeValue={goal} onPress={setGoal} />
-            <PickerOption label="Maintain" value="maintenance" activeValue={goal} onPress={setGoal} />
-          </View>
+          {step === 3 && (
+            <>
+              <Text style={[styles.label, { color: theme.heading }]}>Primary Fitness Goal</Text>
+              <View style={styles.pickerColumn}>
+                <OptionBtn label="Fat Loss" value="fat_loss" activeValue={goal} onPress={setGoal} />
+                <OptionBtn label="Muscle Gain" value="muscle_gain" activeValue={goal} onPress={setGoal} />
+                <OptionBtn label="Maintenance" value="maintenance" activeValue={goal} onPress={setGoal} />
+              </View>
+
+              <Text style={[styles.label, { color: theme.heading, marginTop: 12 }]}>Dietary Preference</Text>
+              <View style={styles.pickerRow}>
+                <OptionBtn label="Non-Veg" value="non_veg" activeValue={diet} onPress={setDiet} />
+                <OptionBtn label="Vegetarian" value="veg" activeValue={diet} onPress={setDiet} />
+                <OptionBtn label="Vegan" value="vegan" activeValue={diet} onPress={setDiet} />
+              </View>
+            </>
+          )}
+
+          {step === 4 && (
+            <View style={[styles.reviewCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <View style={styles.reviewRow}>
+                <Text style={[styles.reviewLabel, { color: theme.textSecondary }]}>Name:</Text>
+                <Text style={[styles.reviewVal, { color: theme.heading }]}>{name}</Text>
+              </View>
+              <View style={styles.reviewRow}>
+                <Text style={[styles.reviewLabel, { color: theme.textSecondary }]}>Email:</Text>
+                <Text style={[styles.reviewVal, { color: theme.heading }]}>{email}</Text>
+              </View>
+              <View style={styles.reviewRow}>
+                <Text style={[styles.reviewLabel, { color: theme.textSecondary }]}>Biometrics:</Text>
+                <Text style={[styles.reviewVal, { color: theme.heading }]}>{age} yrs | {height} cm | {weight} kg</Text>
+              </View>
+              <View style={styles.reviewRow}>
+                <Text style={[styles.reviewLabel, { color: theme.textSecondary }]}>Goal & Diet:</Text>
+                <Text style={[styles.reviewVal, { color: theme.primary }]}>{goal.replace('_', ' ').toUpperCase()} ({diet.toUpperCase()})</Text>
+              </View>
+            </View>
+          )}
 
           {error ? <Text style={[styles.errorText, { color: theme.error }]}>{error}</Text> : null}
 
-          <TouchableOpacity style={[styles.button, { backgroundColor: theme.primary }]} onPress={handleRegister} disabled={loading}>
-            {loading ? <ActivityIndicator color={theme.onPrimary} /> : <Text style={[styles.buttonText, { color: theme.onPrimary }]}>Sign Up</Text>}
-          </TouchableOpacity>
-
-          <TouchableOpacity onPress={() => navigation.navigate('Login')} style={styles.footerLink}>
-            <Text style={[styles.linkText, { color: theme.textSecondary }]}>
-              Already have an account? <Text style={{ color: theme.primary, fontWeight: 'bold' }}>Login</Text>
-            </Text>
-          </TouchableOpacity>
+          {step < 4 ? (
+            <TouchableOpacity style={[styles.button, { backgroundColor: theme.primary }]} onPress={nextStep}>
+              <Text style={[styles.buttonText, { color: theme.onPrimary }]}>Continue</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={[styles.button, { backgroundColor: theme.primary }]} onPress={handleRegister} disabled={loading}>
+              {loading ? <ActivityIndicator color={theme.onPrimary} /> : <Text style={[styles.buttonText, { color: theme.onPrimary }]}>Complete Registration</Text>}
+            </TouchableOpacity>
+          )}
         </View>
         <View style={{ height: 40 }} />
       </ScrollView>
@@ -147,20 +279,31 @@ const RegisterScreen = ({ navigation }) => {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { padding: SIZES.padding, paddingTop: 60 },
-  header: { fontSize: 32, fontWeight: 'bold' },
-  subHeader: { fontSize: 15, marginBottom: 32 },
-  form: { gap: 16 },
-  label: { fontSize: 10, fontWeight: 'bold', textTransform: 'uppercase', marginBottom: -10 },
+  content: { padding: SIZES.padding, paddingTop: 50 },
+  topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  backText: { fontSize: 14, fontWeight: 'bold' },
+  stepText: { fontSize: 12, fontWeight: 'bold' },
+  progressContainer: { flexDirection: 'row', gap: 8, marginBottom: 24 },
+  progressBar: { flex: 1, height: 4, borderRadius: 2 },
+  header: { fontSize: 28, fontWeight: 'bold' },
+  subHeader: { fontSize: 14, marginBottom: 28 },
+  form: { gap: 14 },
+  label: { fontSize: 11, fontWeight: 'bold', textTransform: 'uppercase' },
   input: { height: 50, borderWidth: 1, borderRadius: 12, paddingHorizontal: 16, fontSize: 15 },
+  passwordWrapper: { flexDirection: 'row', alignItems: 'center' },
+  eyeIcon: { position: 'absolute', right: 16 },
   row: { flexDirection: 'row' },
   pickerRow: { flexDirection: 'row', gap: 8 },
-  pickerBtn: { flex: 1, height: 40, borderRadius: 10, borderWidth: 1, justifyContent: 'center', alignItems: 'center' },
+  pickerColumn: { gap: 8 },
+  pickerBtn: { flex: 1, height: 44, borderRadius: 10, borderWidth: 1, justifyContent: 'center', alignItems: 'center' },
+  reviewCard: { padding: 20, borderRadius: 16, borderWidth: 1, gap: 12 },
+  reviewRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  reviewLabel: { fontSize: 14 },
+  reviewVal: { fontSize: 14, fontWeight: 'bold' },
   errorText: { fontSize: 14, textAlign: 'center' },
-  button: { height: 56, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginTop: 10 },
+  button: { height: 54, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginTop: 16 },
   buttonText: { fontSize: 18, fontWeight: 'bold' },
-  footerLink: { marginTop: 16, alignItems: 'center' },
-  linkText: { fontSize: 14 },
 });
 
 export default RegisterScreen;
