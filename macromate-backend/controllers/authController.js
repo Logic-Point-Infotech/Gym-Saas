@@ -34,7 +34,7 @@ const registerClient = async (req, res, next) => {
       if (existingRole === 'TRAINER') {
         return res.status(409).json({ message: 'This email is registered as a Trainer. Please sign in through the Trainer Portal.' });
       }
-      return res.status(409).json({ message: 'Email address is already registered. Please log in.' });
+      return res.status(409).json({ message: 'This email address is already registered. Please sign in.' });
     }
 
     const salt = await bcrypt.genSalt(10);
@@ -147,15 +147,8 @@ const registerTrainer = async (req, res, next) => {
         return res.status(409).json({ message: 'This email is already registered as a Trainer. Please sign in.' });
       }
 
-      // Upgrade Client account to Trainer role
       if (existingRole === 'CLIENT') {
-        await connection.query("UPDATE users SET role = 'TRAINER' WHERE id = ?", [existingUser.id]);
-        const token = generateToken(existingUser.id, existingUser.name, cleanEmail, 'trainer', existingUser.member_id);
-        return res.status(200).json({
-          message: 'Account upgraded to Trainer portal successfully.',
-          token,
-          user: { id: existingUser.id, name: existingUser.name, email: cleanEmail, role: 'trainer', member_id: existingUser.member_id }
-        });
+        return res.status(409).json({ message: 'This email is registered as a Client account. Please sign in through the Client Portal.' });
       }
     }
 
