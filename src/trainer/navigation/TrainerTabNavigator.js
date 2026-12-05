@@ -6,6 +6,7 @@ import Ionicons from 'react-native-vector-icons/Ionicons';
 import { colors } from '../theme/colors';
 import TrainerDashboardScreen from '../screens/TrainerDashboardScreen';
 import TrainerClientsScreen from '../screens/TrainerClientsScreen';
+import TrainerConnectionScreen from '../screens/TrainerConnectionScreen';
 import TrainerWorkoutsScreen from '../screens/TrainerWorkoutsScreen';
 import TrainerInsightsScreen from '../screens/TrainerInsightsScreen';
 import TrainerProfileScreen from '../screens/TrainerProfileScreen';
@@ -34,6 +35,7 @@ export default function TrainerTabNavigator({ onSwitchRole }) {
               let iconName = 'grid-outline';
               if (route.name === 'Dashboard') iconName = focused ? 'grid' : 'grid-outline';
               else if (route.name === 'Clients') iconName = focused ? 'people' : 'people-outline';
+              else if (route.name === 'Connection') iconName = focused ? 'chatbubbles' : 'chatbubbles-outline';
               else if (route.name === 'Workouts') iconName = focused ? 'barbell' : 'barbell-outline';
               else if (route.name === 'Insights') iconName = focused ? 'analytics' : 'analytics-outline';
               else if (route.name === 'Profile') iconName = focused ? 'person-circle' : 'person-circle-outline';
@@ -44,6 +46,7 @@ export default function TrainerTabNavigator({ onSwitchRole }) {
         >
           <Tab.Screen name="Dashboard" component={TrainerDashboardScreen} />
           <Tab.Screen name="Clients" component={TrainerClientsScreen} />
+          <Tab.Screen name="Connection" component={TrainerConnectionScreen} />
           <Tab.Screen name="Workouts" component={TrainerWorkoutsScreen} />
           <Tab.Screen name="Insights" component={TrainerInsightsScreen} />
           <Tab.Screen name="Profile" component={ProfileScreenWithRole} />
