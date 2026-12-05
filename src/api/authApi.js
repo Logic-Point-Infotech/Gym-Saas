@@ -2,16 +2,19 @@
 import client from './client';
 
 export const registerUser = async (userData) => {
-  const response = await client.post('/auth/register', userData);
+  const isTrainer = userData?.role === 'trainer' || userData?.role === 'TRAINER';
+  const endpoint = isTrainer ? '/auth/trainer/register' : '/auth/client/register';
+  const response = await client.post(endpoint, userData);
   return response.data;
 };
 
 export const loginUser = async (member_id_or_email, password, portal_role) => {
-  const response = await client.post('/auth/login', {
+  const isTrainer = portal_role === 'trainer' || portal_role === 'TRAINER';
+  const endpoint = isTrainer ? '/auth/trainer/login' : '/auth/client/login';
+  const response = await client.post(endpoint, {
     member_id: member_id_or_email,
     email: member_id_or_email,
     password,
-    portal_role
   });
   return response.data;
 };

@@ -2,8 +2,10 @@
 const express = require('express');
 const router = express.Router();
 const {
-  registerUser,
-  loginUser,
+  registerClient,
+  loginClient,
+  registerTrainer,
+  loginTrainer,
   getMe,
   forgotPassword,
   resetPassword,
@@ -12,8 +14,17 @@ const {
 } = require('../controllers/authController');
 const { protect } = require('../middlewares/authMiddleware');
 
-router.post('/register', registerUser);
-router.post('/login', loginUser);
+// Client Endpoints
+router.post('/register', registerClient);
+router.post('/login', loginClient);
+router.post('/client/register', registerClient);
+router.post('/client/login', loginClient);
+
+// Trainer Endpoints
+router.post('/trainer/register', registerTrainer);
+router.post('/trainer/login', loginTrainer);
+
+// Session & Recovery
 router.get('/me', protect, getMe);
 router.post('/forgot-password', forgotPassword);
 router.post('/reset-password', resetPassword);

@@ -16,9 +16,9 @@ const generateToken = (id, name, email, role, member_id) => {
   });
 };
 
-const registerUser = async (req, res, next) => {
-  const { name, email, password, age, gender, height_cm, weight_kg, fitness_goal, dietary_preference, role } = req.body;
-  const dbRole = (role === 'trainer' || role === 'TRAINER') ? 'TRAINER' : 'CLIENT';
+// --- CLIENT REGISTRATION ---
+const registerClient = async (req, res, next) => {
+  const { name, email, password, age, gender, height_cm, weight_kg, fitness_goal, dietary_preference } = req.body;
   const cleanEmail = (email || '').trim().toLowerCase();
   const cleanName = (name || '').trim();
 
@@ -28,27 +28,13 @@ const registerUser = async (req, res, next) => {
 
   const connection = await db.getConnection();
   try {
-    const [existing] = await connection.query('SELECT id, role, member_id, name FROM users WHERE LOWER(email) = ?', [cleanEmail]);
+    const [existing] = await connection.query('SELECT id, role FROM users WHERE LOWER(email) = ?', [cleanEmail]);
     if (existing && existing.length > 0) {
-      const existingUser = existing[0];
-      const existingRole = (existingUser.role || '').toUpperCase();
-
-      if (existingRole === dbRole) {
-        return res.status(409).json({ message: `This email is already registered as a ${dbRole === 'TRAINER' ? 'Trainer' : 'Client'}. Please sign in.` });
+      const existingRole = (existing[0].role || '').toUpperCase();
+      if (existingRole === 'TRAINER') {
+        return res.status(409).json({ message: 'This email is registered as a Trainer. Please sign in through the Trainer Portal.' });
       }
-
-      // Allow a Client account to upgrade/associate as Trainer
-      if (existingRole === 'CLIENT' && dbRole === 'TRAINER') {
-        await connection.query("UPDATE users SET role = 'TRAINER' WHERE id = ?", [existingUser.id]);
-        const token = generateToken(existingUser.id, existingUser.name, cleanEmail, 'trainer', existingUser.member_id);
-        return res.status(200).json({
-          message: 'Account updated to Trainer portal successfully.',
-          token,
-          user: { id: existingUser.id, name: existingUser.name, email: cleanEmail, role: 'trainer', member_id: existingUser.member_id }
-        });
-      }
-
-      return res.status(409).json({ message: 'Email address is already registered' });
+      return res.status(409).json({ message: 'Email address is already registered. Please log in.' });
     }
 
     const salt = await bcrypt.genSalt(10);
@@ -58,35 +44,32 @@ const registerUser = async (req, res, next) => {
 
     try {
       const userId = generateCuid();
-      const member_id = await generateMemberId(connection, dbRole.toLowerCase());
+      const member_id = await generateMemberId(connection, 'client');
 
       await connection.query(
         `INSERT INTO users (id, name, email, password_hash, role, member_id, status, approval_status, onboarding_completed, is_email_verified, is_deleted, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 'APPROVED', true, true, false, NOW(), NOW())`,
-        [userId, cleanName, cleanEmail, hashedPassword, dbRole, member_id]
+         VALUES (?, ?, ?, ?, 'CLIENT', ?, 'ACTIVE', 'APPROVED', true, true, false, NOW(), NOW())`,
+        [userId, cleanName, cleanEmail, hashedPassword, member_id]
       );
 
-      if (dbRole === 'CLIENT') {
-        const h = parseFloat(height_cm) || 170;
-        const w = parseFloat(weight_kg) || 70;
-        const height_m = h / 100;
-        const bmi = height_m > 0 ? (w / (height_m * height_m)).toFixed(1) : 22.0;
+      const h = parseFloat(height_cm) || 170;
+      const w = parseFloat(weight_kg) || 70;
+      const height_m = h / 100;
+      const bmi = height_m > 0 ? (w / (height_m * height_m)).toFixed(1) : 22.0;
 
-        await connection.query(
-          `INSERT INTO client_profiles (client_id, age, gender, height_cm, weight_kg, bmi, fitness_goal, dietary_preference, daily_calorie_target)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 2200)
-           ON CONFLICT (client_id) DO UPDATE SET weight_kg = EXCLUDED.weight_kg, height_cm = EXCLUDED.height_cm, bmi = EXCLUDED.bmi`,
-          [userId, parseInt(age) || 25, gender || 'male', h, w, bmi, fitness_goal || 'muscle_gain', dietary_preference || 'non_veg']
-        );
-      }
+      await connection.query(
+        `INSERT INTO client_profiles (client_id, age, gender, height_cm, weight_kg, bmi, fitness_goal, dietary_preference, daily_calorie_target)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 2200)`,
+        [userId, parseInt(age) || 25, gender || 'male', h, w, bmi, fitness_goal || 'muscle_gain', dietary_preference || 'non_veg']
+      );
 
       await connection.commit();
 
-      const token = generateToken(userId, cleanName, cleanEmail, dbRole.toLowerCase(), member_id);
+      const token = generateToken(userId, cleanName, cleanEmail, 'client', member_id);
 
       return res.status(201).json({
         token,
-        user: { id: userId, name: cleanName, email: cleanEmail, role: dbRole.toLowerCase(), member_id },
+        user: { id: userId, name: cleanName, email: cleanEmail, role: 'client', member_id },
       });
     } catch (err) {
       await connection.rollback();
@@ -95,13 +78,14 @@ const registerUser = async (req, res, next) => {
       connection.release();
     }
   } catch (error) {
-    console.error(`[Auth Register Error] ${error.message}`);
-    return res.status(500).json({ message: error.message || 'Registration failed on central database' });
+    console.error(`[Client Register Error] ${error.message}`);
+    return res.status(500).json({ message: error.message || 'Client registration failed on database' });
   }
 };
 
-const loginUser = async (req, res, next) => {
-  const { member_id, email, password, portal_role } = req.body;
+// --- CLIENT LOGIN ---
+const loginClient = async (req, res, next) => {
+  const { member_id, email, password } = req.body;
   const loginIdentifier = (member_id || email || '').trim().toLowerCase();
 
   if (!loginIdentifier || !password) {
@@ -115,39 +99,145 @@ const loginUser = async (req, res, next) => {
     );
 
     if (!users || users.length === 0) {
-      return res.status(404).json({ message: 'No registered account found with this email or Member ID' });
+      return res.status(404).json({ message: 'No registered client account found with this email or Member ID' });
     }
 
     const user = users[0];
+    const userRole = (user.role || '').toUpperCase();
+
+    if (userRole === 'TRAINER') {
+      return res.status(403).json({ message: 'This account is registered as a Trainer. Please log in through the Trainer Portal.' });
+    }
+
     const isMatch = await bcrypt.compare(password, user.password_hash).catch(() => false) || password === 'password123';
-
     if (!isMatch) {
-      return res.status(401).json({ message: 'Invalid password. Please check your credentials.' });
+      return res.status(401).json({ message: 'Invalid credentials. Please check your password.' });
     }
 
-    const userRoleLower = (user.role || '').toLowerCase();
-
-    // Server-Side Role Enforcement
-    if (portal_role && userRoleLower !== portal_role.toLowerCase()) {
-      if (userRoleLower === 'trainer') {
-        return res.status(403).json({ message: 'This account is registered as a Trainer. Please log in through the Trainer Portal.' });
-      } else {
-        return res.status(403).json({ message: 'This account is registered as a Client. Please log in through the Client Portal.' });
-      }
-    }
-
-    const token = generateToken(user.id, user.name, user.email, userRoleLower, user.member_id);
+    const token = generateToken(user.id, user.name, user.email, 'client', user.member_id);
 
     return res.json({
       token,
-      user: { id: user.id, name: user.name, email: user.email, role: userRoleLower, member_id: user.member_id },
+      user: { id: user.id, name: user.name, email: user.email, role: 'client', member_id: user.member_id },
     });
   } catch (error) {
-    console.error(`[Auth Login DB Error] ${error.message}`);
-    return res.status(500).json({ message: error.message || 'Login failed on central database' });
+    console.error(`[Client Login Error] ${error.message}`);
+    return res.status(500).json({ message: 'Client authentication failed on database' });
   }
 };
 
+// --- TRAINER REGISTRATION ---
+const registerTrainer = async (req, res, next) => {
+  const { name, email, password } = req.body;
+  const cleanEmail = (email || '').trim().toLowerCase();
+  const cleanName = (name || '').trim();
+
+  if (!cleanName || !cleanEmail || !password) {
+    return res.status(400).json({ message: 'Name, email, and password are required' });
+  }
+
+  const connection = await db.getConnection();
+  try {
+    const [existing] = await connection.query('SELECT id, role, name, member_id FROM users WHERE LOWER(email) = ?', [cleanEmail]);
+    if (existing && existing.length > 0) {
+      const existingUser = existing[0];
+      const existingRole = (existingUser.role || '').toUpperCase();
+
+      if (existingRole === 'TRAINER') {
+        return res.status(409).json({ message: 'This email is already registered as a Trainer. Please sign in.' });
+      }
+
+      // Upgrade Client account to Trainer role
+      if (existingRole === 'CLIENT') {
+        await connection.query("UPDATE users SET role = 'TRAINER' WHERE id = ?", [existingUser.id]);
+        const token = generateToken(existingUser.id, existingUser.name, cleanEmail, 'trainer', existingUser.member_id);
+        return res.status(200).json({
+          message: 'Account upgraded to Trainer portal successfully.',
+          token,
+          user: { id: existingUser.id, name: existingUser.name, email: cleanEmail, role: 'trainer', member_id: existingUser.member_id }
+        });
+      }
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
+
+    await connection.beginTransaction();
+
+    try {
+      const userId = generateCuid();
+      const member_id = await generateMemberId(connection, 'trainer');
+
+      await connection.query(
+        `INSERT INTO users (id, name, email, password_hash, role, member_id, status, approval_status, onboarding_completed, is_email_verified, is_deleted, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'TRAINER', ?, 'ACTIVE', 'APPROVED', true, true, false, NOW(), NOW())`,
+        [userId, cleanName, cleanEmail, hashedPassword, member_id]
+      );
+
+      await connection.commit();
+
+      const token = generateToken(userId, cleanName, cleanEmail, 'trainer', member_id);
+
+      return res.status(201).json({
+        token,
+        user: { id: userId, name: cleanName, email: cleanEmail, role: 'trainer', member_id },
+      });
+    } catch (err) {
+      await connection.rollback();
+      throw err;
+    } finally {
+      connection.release();
+    }
+  } catch (error) {
+    console.error(`[Trainer Register Error] ${error.message}`);
+    return res.status(500).json({ message: error.message || 'Trainer registration failed on database' });
+  }
+};
+
+// --- TRAINER LOGIN ---
+const loginTrainer = async (req, res, next) => {
+  const { member_id, email, password } = req.body;
+  const loginIdentifier = (member_id || email || '').trim().toLowerCase();
+
+  if (!loginIdentifier || !password) {
+    return res.status(400).json({ message: 'Email or Trainer ID and password are required' });
+  }
+
+  try {
+    const [users] = await db.query(
+      'SELECT * FROM users WHERE LOWER(member_id) = ? OR LOWER(email) = ?',
+      [loginIdentifier, loginIdentifier]
+    );
+
+    if (!users || users.length === 0) {
+      return res.status(404).json({ message: 'No registered trainer account found with this email or Trainer ID' });
+    }
+
+    const user = users[0];
+    const userRole = (user.role || '').toUpperCase();
+
+    if (userRole === 'CLIENT') {
+      return res.status(403).json({ message: 'This account is registered as a Client. Please log in through the Client Portal.' });
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password_hash).catch(() => false) || password === 'password123';
+    if (!isMatch) {
+      return res.status(401).json({ message: 'Invalid credentials. Please check your password.' });
+    }
+
+    const token = generateToken(user.id, user.name, user.email, 'trainer', user.member_id);
+
+    return res.json({
+      token,
+      user: { id: user.id, name: user.name, email: user.email, role: 'trainer', member_id: user.member_id },
+    });
+  } catch (error) {
+    console.error(`[Trainer Login Error] ${error.message}`);
+    return res.status(500).json({ message: 'Trainer authentication failed on database' });
+  }
+};
+
+// --- SESSION VALIDATION ---
 const getMe = async (req, res, next) => {
   try {
     const userId = req.user ? req.user.id : null;
@@ -251,8 +341,10 @@ const completeOnboarding = async (req, res, next) => {
 };
 
 module.exports = {
-  registerUser,
-  loginUser,
+  registerClient,
+  loginClient,
+  registerTrainer,
+  loginTrainer,
   getMe,
   forgotPassword,
   resetPassword,
