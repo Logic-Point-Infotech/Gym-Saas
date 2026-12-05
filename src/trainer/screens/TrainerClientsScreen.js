@@ -1,309 +1,323 @@
-// src/trainer/screens/TrainerClientsScreen.js
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useContext } from 'react';
 import {
-  View, Text, ScrollView, StyleSheet,
-  TouchableOpacity, TextInput, Animated,
-  ActivityIndicator, RefreshControl, Modal,
+  View,
+  Text,
+  ScrollView,
+  StyleSheet,
+  TouchableOpacity,
+  TextInput,
+  ActivityIndicator,
+  RefreshControl,
+  Modal,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle } from 'react-native-svg';
 import { colors } from '../theme/colors';
-import { usersApi, membershipsApi, healthApi, aiApi } from '../services/api';
-import { Toast, ConfirmDialog, ActionModal, FormInput } from '../components/UIKit';
-import { useAI } from '../context/AIContext';
-
-function ProgressRing({ progress, size = 60 }) {
-  const sw = 5;
-  const r = (size - sw) / 2;
-  const circ = 2 * Math.PI * r;
-  const cx = size / 2;
-  const cy = size / 2;
-  return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <Svg width={size} height={size}>
-        <Circle cx={cx} cy={cy} r={r} fill="none" stroke={colors.border} strokeWidth={sw} />
-        <Circle
-          cx={cx} cy={cy} r={r} fill="none" stroke={colors.accent}
-          strokeWidth={sw}
-          strokeDasharray={`${circ} ${circ}`}
-          strokeDashoffset={circ - (progress / 100) * circ}
-          strokeLinecap="round"
-          transform={`rotate(-90, ${cx}, ${cy})`}
-        />
-      </Svg>
-      <View style={StyleSheet.absoluteFill}>
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ fontSize: 11, fontWeight: '800', color: colors.accent }}>{progress}%</Text>
-        </View>
-      </View>
-    </View>
-  );
-}
-
-function StatusBadge({ status }) {
-  const cfg = {
-    active:   { color: colors.statusActive,    bg: colors.statusActiveBg    },
-    frozen:   { color: colors.statusInactive,  bg: colors.statusInactiveBg  },
-    expired:  { color: colors.statusSuspended, bg: colors.statusSuspendedBg },
-  }[status?.toLowerCase()] || { color: colors.textSecondary, bg: colors.surfaceContainerHigh };
-  return (
-    <View style={[styles.statusBadge, { backgroundColor: cfg.bg }]}>
-      <View style={[styles.statusDot, { backgroundColor: cfg.color }]} />
-      <Text style={[styles.statusText, { color: cfg.color }]}>{status || 'Unknown'}</Text>
-    </View>
-  );
-}
-
-function RiskBadge({ risk }) {
-  const cfg = {
-    high:   { color: '#F44336', bg: 'rgba(244,67,54,0.12)',   label: 'HIGH RISK' },
-    medium: { color: '#FF9800', bg: 'rgba(255,152,0,0.12)',  label: 'MED RISK'  },
-    low:    { color: '#4CAF50', bg: 'rgba(76,175,80,0.12)',  label: 'LOW RISK'  },
-  }[risk] || { color: colors.textMuted, bg: colors.surfaceContainerHigh, label: 'UNKNOWN' };
-  return (
-    <View style={[styles.riskBadge, { backgroundColor: cfg.bg }]}>
-      <View style={[styles.riskDot, { backgroundColor: cfg.color }]} />
-      <Text style={[styles.riskBadgeText, { color: cfg.color }]}>{cfg.label}</Text>
-    </View>
-  );
-}
-
-function ClientCard({ client, onProfile, onDelete, onUpdateMembership, onAIWorkout, riskLevel }) {
-  const scale = useRef(new Animated.Value(1)).current;
-  const onIn  = () => Animated.spring(scale, { toValue: 0.97, useNativeDriver: false }).start();
-  const onOut = () => Animated.spring(scale, { toValue: 1,    useNativeDriver: false }).start();
-
-  const mem = client.membership;
-  const latestHealth = client.healthMetrics?.[0];
-  const bmi = latestHealth?.bmi ?? '—';
-  const weight = latestHealth?.weight_kg ? `${latestHealth.weight_kg} kg` : '—';
-  const progress = mem ? (mem.status === 'active' ? 75 : 20) : 0;
-
-  return (
-    <Animated.View style={[styles.clientCard, { transform: [{ scale }] }]}>
-      <TouchableOpacity activeOpacity={1} onPressIn={onIn} onPressOut={onOut}>
-        <View style={styles.cardHeader}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <View style={styles.avatarPlaceholder}>
-              <Text style={styles.avatarLetter}>{client.name?.[0]?.toUpperCase()}</Text>
-            </View>
-            <View>
-              <Text style={styles.clientName}>{client.name}</Text>
-              <Text style={styles.clientGoal}>{client.email}</Text>
-              <Text style={styles.clientRole}>{client.role?.toUpperCase()}</Text>
-            </View>
-          </View>
-          <View style={{ alignItems: 'flex-end', gap: 6 }}>
-            <StatusBadge status={mem?.status || 'No Plan'} />
-            <RiskBadge risk={riskLevel} />
-          </View>
-        </View>
-
-        {mem ? (
-          <View style={styles.membershipRow}>
-            <Ionicons name="card-outline" size={14} color={colors.textSecondary} />
-            <Text style={styles.membershipText}>
-              Expires: {new Date(mem.end_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
-            </Text>
-            <View style={styles.progressRingSmall}>
-              <ProgressRing progress={progress} size={48} />
-            </View>
-          </View>
-        ) : (
-          <View style={styles.membershipRow}>
-            <Ionicons name="card-outline" size={14} color={colors.textMuted} />
-            <Text style={[styles.membershipText, { color: colors.textMuted }]}>No membership assigned</Text>
-          </View>
-        )}
-
-        {latestHealth && (
-          <View style={styles.infoGrid}>
-            <View style={styles.infoBox}>
-              <Text style={styles.infoLabel}>Weight</Text>
-              <Text style={styles.infoValue}>{weight}</Text>
-            </View>
-            <View style={styles.infoBox}>
-              <Text style={styles.infoLabel}>BMI</Text>
-              <Text style={[styles.infoValue, { color: bmi > 25 ? '#FF9800' : colors.statusActive }]}>{bmi}</Text>
-            </View>
-          </View>
-        )}
-
-        <View style={styles.actionRow}>
-          <TouchableOpacity style={styles.actionBtn} activeOpacity={0.7} onPress={() => onProfile(client)}>
-            <Ionicons name="person-outline" size={15} color={colors.textBody} />
-            <Text style={styles.actionBtnText}>Profile</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.actionBtn} activeOpacity={0.7} onPress={() => onUpdateMembership(client)}>
-            <Ionicons name="card-outline" size={15} color={colors.textBody} />
-            <Text style={styles.actionBtnText}>Membership</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.actionBtn, { borderColor: 'rgba(232,232,64,0.3)', backgroundColor: colors.accentDim }]} activeOpacity={0.7} onPress={() => onAIWorkout(client)}>
-            <Ionicons name="sparkles" size={15} color={colors.accent} />
-            <Text style={[styles.actionBtnText, { color: colors.accent }]}>AI Workout</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.actionBtnDanger} activeOpacity={0.8} onPress={() => onDelete(client)}>
-            <Ionicons name="trash-outline" size={15} color={colors.error} />
-          </TouchableOpacity>
-        </View>
-      </TouchableOpacity>
-    </Animated.View>
-  );
-}
-
-const FILTERS = ['All', 'active', 'expired', 'frozen'];
+import {
+  allocationsApi,
+  usersApi,
+  messagesApi,
+  appointmentsApi,
+  dietPlansApi,
+  healthApi,
+  workoutsApi
+} from '../services/api';
+import { Toast, ActionModal, FormInput } from '../components/UIKit';
+import { AuthContext } from '../../context/AuthContext';
 
 export default function TrainerClientsScreen() {
   const insets = useSafeAreaInsets();
-  const [clients, setClients]   = useState([]);
-  const [loading, setLoading]   = useState(true);
+  const { user } = useContext(AuthContext);
+  const trainerId = user?.id;
+
+  const [clients, setClients] = useState([]);
+  const [unassignedClients, setUnassignedClients] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [search, setSearch]     = useState('');
-  const [filter, setFilter]     = useState('All');
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('All');
+
+  // Modals & Active Client Workspace State
+  const [assignModal, setAssignModal] = useState(false);
+  const [assignLoading, setAssignLoading] = useState(false);
+  const [selectedUnassignedId, setSelectedUnassignedId] = useState(null);
+
+  const [workspaceModal, setWorkspaceModal] = useState(false);
+  const [selectedClient, setSelectedClient] = useState(null);
+  const [workspaceTab, setWorkspaceTab] = useState('Overview'); // 'Overview', 'Messages', 'Workouts', 'Diet', 'Appointments', 'Progress'
+
+  // Workspace - Messages State
+  const [messages, setMessages] = useState([]);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [inputMsg, setInputMsg] = useState('');
+
+  // Workspace - Workouts State
+  const [clientWorkouts, setClientWorkouts] = useState([]);
+  const [workoutModal, setWorkoutModal] = useState(false);
+  const [workoutForm, setWorkoutForm] = useState({ title: '', description: '' });
+  const [workoutLoading, setWorkoutLoading] = useState(false);
+
+  // Workspace - Diet State
+  const [activeDietPlan, setActiveDietPlan] = useState(null);
+  const [dietModal, setDietModal] = useState(false);
+  const [dietForm, setDietForm] = useState({ title: 'Custom Nutrition Strategy', calories: '2200', protein: '160', carbs: '200', fat: '60', notes: '' });
+  const [dietLoading, setDietLoading] = useState(false);
+
+  // Workspace - Appointments State
+  const [appointments, setAppointments] = useState([]);
+  const [appointModal, setAppointModal] = useState(false);
+  const [appointForm, setAppointForm] = useState({ date: '2026-06-15', time: '10:00 AM', type: 'Consultation & Form Check', notes: '' });
+  const [appointLoading, setAppointLoading] = useState(false);
+
+  // Workspace - Progress State
+  const [healthMetrics, setHealthMetrics] = useState([]);
 
   const [toast, setToast] = useState({ visible: false, message: '', type: 'success' });
   const showToast = (message, type = 'success') => setToast({ visible: true, message, type });
 
-  const [addModal, setAddModal]   = useState(false);
-  const [addLoading, setAddLoading] = useState(false);
-  const [form, setForm]           = useState({ name: '', email: '', role: 'client' });
-
-  const [profileModal, setProfileModal] = useState(false);
-  const [selectedClient, setSelectedClient] = useState(null);
-
-  const [memModal, setMemModal]   = useState(false);
-  const [memLoading, setMemLoading] = useState(false);
-  const [memForm, setMemForm]     = useState({ start_date: '', end_date: '', status: 'active' });
-
-  const [deleteDialog, setDeleteDialog] = useState(false);
-  const [deleteLoading, setDeleteLoading] = useState(false);
-  const [deleteTarget, setDeleteTarget]   = useState(null);
-
-  const [aiWorkoutModal, setAiWorkoutModal] = useState(false);
-  const [aiWorkoutLoading, setAiWorkoutLoading] = useState(false);
-  const [aiWorkoutResult, setAiWorkoutResult] = useState(null);
-  const [aiWorkoutClient, setAiWorkoutClient] = useState(null);
-
-  const { getClientRisk } = useAI();
-
-  const fetchClients = useCallback(async () => {
+  const fetchAssignedClients = useCallback(async () => {
+    if (!trainerId) {
+      setClients([]);
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     try {
-      const res = await usersApi.getAll();
+      const res = await allocationsApi.getByTrainer(trainerId);
       setClients(res.data || []);
-    } catch (e) {
-      showToast('Failed to load clients: ' + e.message, 'error');
+    } catch (err) {
+      console.warn('[TrainerClients Fetch Error]', err.message);
+      setClients([]);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [trainerId]);
 
-  useEffect(() => { fetchClients(); }, []);
+  const fetchUnassignedClients = async () => {
+    try {
+      const res = await usersApi.getAll('client');
+      const allClients = res.data || [];
+      const assignedIds = new Set(clients.map(c => c.id || c.client_id));
+      const unassigned = allClients.filter(c => !assignedIds.has(c.id));
+      setUnassignedClients(unassigned);
+    } catch (err) {
+      setUnassignedClients([]);
+    }
+  };
 
-  const onRefresh = () => { setRefreshing(true); fetchClients(); };
+  useEffect(() => {
+    fetchAssignedClients();
+  }, [fetchAssignedClients]);
 
-  const filtered = clients.filter((c) => {
-    const matchSearch = c.name?.toLowerCase().includes(search.toLowerCase()) ||
-      c.email?.toLowerCase().includes(search.toLowerCase());
-    const matchFilter = filter === 'All' || c.membership?.status === filter;
+  const onRefresh = () => {
+    setRefreshing(true);
+    fetchAssignedClients();
+  };
+
+  const handleOpenAssignModal = () => {
+    fetchUnassignedClients();
+    setSelectedUnassignedId(null);
+    setAssignModal(true);
+  };
+
+  const handleAssignClient = async () => {
+    if (!selectedUnassignedId) {
+      showToast('Select a client to assign', 'error');
+      return;
+    }
+    setAssignLoading(true);
+    try {
+      await allocationsApi.assign({ trainer_id: trainerId, client_id: selectedUnassignedId });
+      showToast('Client assigned successfully!');
+      setAssignModal(false);
+      fetchAssignedClients();
+    } catch (err) {
+      showToast(err.message || 'Failed to assign client', 'error');
+    } finally {
+      setAssignLoading(false);
+    }
+  };
+
+  // --- WORKSPACE DATA LOADERS ---
+  const loadWorkspaceData = async (clientObj, tab) => {
+    const cId = clientObj.id || clientObj.client_id;
+    if (!cId) return;
+
+    if (tab === 'Messages') {
+      setChatLoading(true);
+      try {
+        const res = await messagesApi.getConversation(trainerId, cId);
+        setMessages(res.data || []);
+      } catch (e) {
+        setMessages([]);
+      } finally {
+        setChatLoading(false);
+      }
+    } else if (tab === 'Workouts') {
+      try {
+        const res = await workoutsApi.getByClient(cId);
+        setClientWorkouts(res.data || []);
+      } catch (e) {
+        setClientWorkouts([]);
+      }
+    } else if (tab === 'Diet') {
+      try {
+        const res = await dietPlansApi.getByClient(cId);
+        setActiveDietPlan(res.data || null);
+      } catch (e) {
+        setActiveDietPlan(null);
+      }
+    } else if (tab === 'Appointments') {
+      try {
+        const res = await appointmentsApi.getClientAppointments(cId);
+        setAppointments(res.data || []);
+      } catch (e) {
+        setAppointments([]);
+      }
+    } else if (tab === 'Progress') {
+      try {
+        const res = await healthApi.getByClient(cId);
+        setHealthMetrics(res.data || []);
+      } catch (e) {
+        setHealthMetrics([]);
+      }
+    }
+  };
+
+  const openClientWorkspace = (clientObj) => {
+    setSelectedClient(clientObj);
+    setWorkspaceTab('Overview');
+    setWorkspaceModal(true);
+  };
+
+  const handleTabChange = (newTab) => {
+    setWorkspaceTab(newTab);
+    if (selectedClient) {
+      loadWorkspaceData(selectedClient, newTab);
+    }
+  };
+
+  // --- ACTIONS INSIDE CLIENT WORKSPACE ---
+  const handleSendMessage = async () => {
+    if (!inputMsg.trim() || !selectedClient) return;
+    const cId = selectedClient.id || selectedClient.client_id;
+    const msgText = inputMsg.trim();
+    setInputMsg('');
+
+    try {
+      const res = await messagesApi.sendMessage(trainerId, cId, msgText);
+      setMessages(prev => [...prev, res.data || { id: Date.now(), sender_id: trainerId, receiver_id: cId, content: msgText, created_at: new Date() }]);
+    } catch (e) {
+      showToast('Failed to send message', 'error');
+    }
+  };
+
+  const handleCreateWorkout = async () => {
+    if (!workoutForm.title.trim() || !selectedClient) {
+      showToast('Title is required', 'error');
+      return;
+    }
+    const cId = selectedClient.id || selectedClient.client_id;
+    setWorkoutLoading(true);
+    try {
+      await workoutsApi.create({
+        client_id: cId,
+        trainer_id: trainerId,
+        title: workoutForm.title.trim(),
+        description: workoutForm.description.trim()
+      });
+      showToast('Workout plan assigned successfully!');
+      setWorkoutModal(false);
+      setWorkoutForm({ title: '', description: '' });
+      loadWorkspaceData(selectedClient, 'Workouts');
+    } catch (e) {
+      showToast(e.message || 'Failed to assign workout', 'error');
+    } finally {
+      setWorkoutLoading(false);
+    }
+  };
+
+  const handleCreateDietPlan = async () => {
+    if (!dietForm.title.trim() || !selectedClient) {
+      showToast('Plan title is required', 'error');
+      return;
+    }
+    const cId = selectedClient.id || selectedClient.client_id;
+    setDietLoading(true);
+    try {
+      await dietPlansApi.assignDietPlan({
+        client_id: cId,
+        trainer_id: trainerId,
+        title: dietForm.title.trim(),
+        daily_calories: parseInt(dietForm.calories) || 2000,
+        daily_protein: parseFloat(dietForm.protein) || 150,
+        daily_carbs: parseFloat(dietForm.carbs) || 200,
+        daily_fat: parseFloat(dietForm.fat) || 60,
+        notes: dietForm.notes.trim()
+      });
+      showToast('Diet plan assigned successfully!');
+      setDietModal(false);
+      loadWorkspaceData(selectedClient, 'Diet');
+    } catch (e) {
+      showToast(e.message || 'Failed to assign diet plan', 'error');
+    } finally {
+      setDietLoading(false);
+    }
+  };
+
+  const handleCreateAppointment = async () => {
+    if (!appointForm.date || !appointForm.time || !selectedClient) {
+      showToast('Date and time are required', 'error');
+      return;
+    }
+    const cId = selectedClient.id || selectedClient.client_id;
+    setAppointLoading(true);
+    try {
+      await appointmentsApi.createAppointment({
+        trainer_id: trainerId,
+        client_id: cId,
+        appointment_date: appointForm.date,
+        appointment_time: appointForm.time,
+        appointment_type: appointForm.type,
+        notes: appointForm.notes
+      });
+      showToast('Appointment scheduled!');
+      setAppointModal(false);
+      loadWorkspaceData(selectedClient, 'Appointments');
+    } catch (e) {
+      showToast(e.message || 'Failed to schedule appointment', 'error');
+    } finally {
+      setAppointLoading(false);
+    }
+  };
+
+  const filteredClients = clients.filter(c => {
+    const matchSearch = (c.name || '').toLowerCase().includes(search.toLowerCase()) ||
+      (c.member_id || '').toLowerCase().includes(search.toLowerCase()) ||
+      (c.email || '').toLowerCase().includes(search.toLowerCase());
+    const matchFilter = filter === 'All' || (c.membership_status || '').toLowerCase() === filter.toLowerCase();
     return matchSearch && matchFilter;
   });
 
-  const handleAddClient = async () => {
-    if (!form.name.trim() || !form.email.trim()) {
-      showToast('Name and email are required', 'error'); return;
-    }
-    setAddLoading(true);
-    try {
-      await usersApi.create({ name: form.name.trim(), email: form.email.trim(), role: form.role });
-      showToast(`Client "${form.name}" added successfully!`);
-      setAddModal(false);
-      setForm({ name: '', email: '', role: 'client' });
-      fetchClients();
-    } catch (e) {
-      showToast(e.message || 'Failed to add client', 'error');
-    } finally {
-      setAddLoading(false);
-    }
-  };
-
-  const handleDelete = async () => {
-    setDeleteLoading(true);
-    try {
-      await usersApi.delete(deleteTarget.id);
-      showToast(`"${deleteTarget.name}" removed`);
-      setDeleteDialog(false);
-      setDeleteTarget(null);
-      fetchClients();
-    } catch (e) {
-      showToast(e.message || 'Delete failed', 'error');
-    } finally {
-      setDeleteLoading(false);
-    }
-  };
-
-  const handleMembershipSubmit = async () => {
-    if (!memForm.start_date || !memForm.end_date) {
-      showToast('Start and end dates are required', 'error'); return;
-    }
-    setMemLoading(true);
-    try {
-      const existing = selectedClient?.membership;
-      if (existing) {
-        await membershipsApi.update(existing.id, {
-          start_date: memForm.start_date,
-          end_date:   memForm.end_date,
-          status:     memForm.status,
-        });
-        showToast('Membership updated!');
-      } else {
-        await membershipsApi.create({
-          client_id:  selectedClient.id,
-          start_date: memForm.start_date,
-          end_date:   memForm.end_date,
-          status:     memForm.status,
-        });
-        showToast('Membership created!');
-      }
-      setMemModal(false);
-      fetchClients();
-    } catch (e) {
-      showToast(e.message || 'Membership update failed', 'error');
-    } finally {
-      setMemLoading(false);
-    }
-  };
-
-  const handleAIWorkout = async (client) => {
-    setAiWorkoutClient(client);
-    setAiWorkoutResult(null);
-    setAiWorkoutModal(true);
-    setAiWorkoutLoading(true);
-    try {
-      const res = await aiApi.workoutRecommend(client.id);
-      setAiWorkoutResult(res);
-    } catch (e) {
-      setAiWorkoutResult({ error: e.message || 'AI unavailable' });
-    } finally {
-      setAiWorkoutLoading(false);
-    }
-  };
-
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
       <ScrollView
         style={[styles.container, { paddingTop: insets.top + 64 }]}
         contentContainerStyle={{ paddingBottom: 120 }}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
       >
+        {/* Workspace Title & Search Header */}
         <View style={styles.searchCard}>
+          <Text style={styles.workspaceHeaderTitle}>My Clients Workspace</Text>
+          <Text style={styles.workspaceHeaderSub}>Manage your assigned gym athletes</Text>
+
           <View style={styles.searchRow}>
-            <Ionicons name="search-outline" size={17} color={colors.textMuted} />
+            <Ionicons name="search-outline" size={18} color={colors.textMuted} />
             <TextInput
               style={styles.searchInput}
-              placeholder="Search clients by name or email…"
+              placeholder="Search by name, ID (e.g. MM-2026-00001)..."
               placeholderTextColor={colors.textMuted}
               value={search}
               onChangeText={setSearch}
@@ -315,241 +329,421 @@ export default function TrainerClientsScreen() {
             )}
           </View>
 
+          {/* Filter Pills */}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 12 }}>
-            {FILTERS.map((f) => {
-              const isActive = filter === f;
-              const count = f === 'All'
-                ? clients.length
-                : clients.filter(c => c.membership?.status === f).length;
-              return (
-                <TouchableOpacity
-                  key={f} onPress={() => setFilter(f)}
-                  style={[styles.chip, isActive && styles.chipActive]}
-                  activeOpacity={0.8}
-                >
-                  <Text style={[styles.chipText, isActive && styles.chipTextActive]}>
-                    {f === 'All' ? 'All' : f.charAt(0).toUpperCase() + f.slice(1)}
-                  </Text>
-                  <View style={[styles.chipCount, isActive && styles.chipCountActive]}>
-                    <Text style={[styles.chipCountText, isActive && styles.chipCountTextActive]}>{count}</Text>
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
+            {['All', 'Active', 'Expired'].map(f => (
+              <TouchableOpacity
+                key={f}
+                style={[styles.chip, filter === f && styles.chipActive]}
+                onPress={() => setFilter(f)}
+              >
+                <Text style={[styles.chipText, filter === f && styles.chipTextActive]}>{f}</Text>
+              </TouchableOpacity>
+            ))}
           </ScrollView>
         </View>
 
+        {/* Action Row */}
         <View style={styles.summaryRow}>
           <Text style={styles.summaryText}>
-            Showing <Text style={{ color: colors.accent, fontWeight: '700' }}>{filtered.length}</Text> clients
+            Assigned Athletes: <Text style={{ color: colors.accent, fontWeight: '700' }}>{filteredClients.length}</Text>
           </Text>
-          <TouchableOpacity
-            style={styles.addClientBtn}
-            activeOpacity={0.8}
-            onPress={() => setAddModal(true)}
-          >
+          <TouchableOpacity style={styles.addClientBtn} activeOpacity={0.8} onPress={handleOpenAssignModal}>
             <Ionicons name="person-add-outline" size={14} color={colors.onPrimary} />
-            <Text style={styles.addClientText}>Add Client</Text>
+            <Text style={styles.addClientText}>Assign Client</Text>
           </TouchableOpacity>
         </View>
 
+        {/* Clients List */}
         {loading ? (
           <View style={styles.loadingCenter}>
             <ActivityIndicator size="large" color={colors.accent} />
-            <Text style={styles.loadingText}>Loading clients…</Text>
+            <Text style={styles.loadingText}>Loading assigned clients...</Text>
+          </View>
+        ) : filteredClients.length > 0 ? (
+          <View style={{ gap: 14 }}>
+            {filteredClients.map(c => (
+              <TouchableOpacity
+                key={c.id || c.client_id}
+                style={styles.clientCard}
+                activeOpacity={0.85}
+                onPress={() => openClientWorkspace(c)}
+              >
+                <View style={styles.cardHeader}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <View style={styles.avatarPlaceholder}>
+                      <Text style={styles.avatarLetter}>{c.name?.[0]?.toUpperCase() || 'C'}</Text>
+                    </View>
+                    <View>
+                      <Text style={styles.clientName}>{c.name}</Text>
+                      <Text style={styles.clientMemberId}>{c.member_id || 'MM-2026-00001'}</Text>
+                      <Text style={styles.clientEmail}>{c.email}</Text>
+                    </View>
+                  </View>
+                  <View style={[
+                    styles.statusPill,
+                    { backgroundColor: (c.membership_status || 'ACTIVE').toUpperCase() === 'ACTIVE' ? 'rgba(76,175,80,0.12)' : 'rgba(244,67,54,0.12)' }
+                  ]}>
+                    <Text style={[
+                      styles.statusPillText,
+                      { color: (c.membership_status || 'ACTIVE').toUpperCase() === 'ACTIVE' ? '#4CAF50' : '#F44336' }
+                    ]}>
+                      {(c.membership_status || 'ACTIVE').toUpperCase()}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.cardInfoGrid}>
+                  <View style={styles.cardInfoBox}>
+                    <Text style={styles.cardInfoLabel}>WEIGHT</Text>
+                    <Text style={styles.cardInfoValue}>{c.weight_kg ? `${c.weight_kg} kg` : '—'}</Text>
+                  </View>
+                  <View style={styles.cardInfoBox}>
+                    <Text style={styles.cardInfoLabel}>BMI</Text>
+                    <Text style={styles.cardInfoValue}>{c.bmi || '—'}</Text>
+                  </View>
+                  <View style={styles.cardInfoBox}>
+                    <Text style={styles.cardInfoLabel}>GOAL</Text>
+                    <Text style={[styles.cardInfoValue, { color: colors.accent }]}>
+                      {(c.fitness_goal || 'Fitness').replace('_', ' ').toUpperCase()}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.cardFooter}>
+                  <Text style={styles.openWorkspaceText}>Open Client Workspace</Text>
+                  <Ionicons name="chevron-forward" size={16} color={colors.accent} />
+                </View>
+              </TouchableOpacity>
+            ))}
           </View>
         ) : (
-          <View style={{ gap: 14 }}>
-            {filtered.map((c) => (
-              <ClientCard
-                key={c.id} client={c}
-                riskLevel={getClientRisk(c.id)}
-                onProfile={(cl) => { setSelectedClient(cl); setProfileModal(true); }}
-                onDelete={(cl) => { setDeleteTarget(cl); setDeleteDialog(true); }}
-                onAIWorkout={handleAIWorkout}
-                onUpdateMembership={(cl) => {
-                  setSelectedClient(cl);
-                  const mem = cl.membership;
-                  setMemForm({
-                    start_date: mem?.start_date ? mem.start_date.split('T')[0] : '',
-                    end_date:   mem?.end_date   ? mem.end_date.split('T')[0]   : '',
-                    status:     mem?.status     || 'active',
-                  });
-                  setMemModal(true);
-                }}
-              />
-            ))}
-            {filtered.length === 0 && !loading && (
-              <View style={styles.emptyState}>
-                <Ionicons name="people-outline" size={44} color={colors.textMuted} />
-                <Text style={styles.emptyText}>No clients found</Text>
-                <TouchableOpacity style={styles.emptyAddBtn} onPress={() => setAddModal(true)}>
-                  <Text style={styles.emptyAddText}>Add First Client</Text>
-                </TouchableOpacity>
-              </View>
-            )}
+          <View style={styles.emptyState}>
+            <Ionicons name="people-outline" size={48} color={colors.textMuted} />
+            <Text style={styles.emptyTitle}>No Clients Assigned Yet</Text>
+            <Text style={styles.emptySub}>Assign registered gym athletes to manage their workouts, diet, messages, and progress.</Text>
+            <TouchableOpacity style={styles.emptyAddBtn} onPress={handleOpenAssignModal}>
+              <Text style={styles.emptyAddText}>Assign First Client</Text>
+            </TouchableOpacity>
           </View>
         )}
       </ScrollView>
 
+      {/* ASSIGN CLIENT MODAL */}
       <ActionModal
-        visible={addModal}
-        title="Add New Client"
-        onClose={() => setAddModal(false)}
-        onSubmit={handleAddClient}
-        loading={addLoading}
+        visible={assignModal}
+        title="Assign Registered Client"
+        onClose={() => setAssignModal(false)}
+        onSubmit={handleAssignClient}
+        loading={assignLoading}
       >
-        <FormInput label="Full Name" value={form.name} onChangeText={(v) => setForm(p => ({ ...p, name: v }))} placeholder="e.g. Sarah Chen" />
-        <FormInput label="Email Address" value={form.email} onChangeText={(v) => setForm(p => ({ ...p, email: v }))} placeholder="e.g. sarah@email.com" keyboardType="email-address" />
-        <Text style={styles.roleLabel}>Role</Text>
-        <View style={styles.roleRow}>
-          {['client', 'trainer', 'admin'].map(r => (
-            <TouchableOpacity
-              key={r} onPress={() => setForm(p => ({ ...p, role: r }))}
-              style={[styles.roleChip, form.role === r && styles.roleChipActive]}
-            >
-              <Text style={[styles.roleChipText, form.role === r && styles.roleChipTextActive]}>
-                {r.charAt(0).toUpperCase() + r.slice(1)}
-              </Text>
-            </TouchableOpacity>
-          ))}
+        <Text style={styles.modalSub}>Select an unassigned athlete registered in your gym:</Text>
+        <View style={{ gap: 8, maxHeight: 300 }}>
+          {unassignedClients.length > 0 ? (
+            <ScrollView style={{ maxHeight: 250 }}>
+              {unassignedClients.map(u => (
+                <TouchableOpacity
+                  key={u.id}
+                  style={[styles.selectRow, selectedUnassignedId === u.id && styles.selectRowActive]}
+                  onPress={() => setSelectedUnassignedId(u.id)}
+                >
+                  <Ionicons name="person-circle" size={32} color={selectedUnassignedId === u.id ? colors.accent : colors.textSecondary} />
+                  <View style={{ flex: 1, marginLeft: 10 }}>
+                    <Text style={styles.selectName}>{u.name}</Text>
+                    <Text style={styles.selectId}>{u.member_id || 'Client ID'} · {u.email}</Text>
+                  </View>
+                  {selectedUnassignedId === u.id && <Ionicons name="checkmark-circle" size={20} color={colors.accent} />}
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          ) : (
+            <Text style={styles.noUnassignedText}>No unassigned clients found. All registered athletes are currently allocated.</Text>
+          )}
         </View>
       </ActionModal>
 
-      <ActionModal
-        visible={profileModal}
-        title="Client Profile"
-        onClose={() => setProfileModal(false)}
-      >
-        {selectedClient && (
-          <View style={{ paddingBottom: 16 }}>
-            <View style={styles.profileHero}>
-              <View style={[styles.avatarPlaceholder, { width: 64, height: 64, borderRadius: 20 }]}>
-                <Text style={[styles.avatarLetter, { fontSize: 26 }]}>{selectedClient.name?.[0]?.toUpperCase()}</Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.profileName}>{selectedClient.name}</Text>
-                <Text style={styles.profileEmail}>{selectedClient.email}</Text>
-                <View style={styles.rolePill}>
-                  <Text style={styles.rolePillText}>{selectedClient.role?.toUpperCase()}</Text>
+      {/* INDIVIDUAL CLIENT WORKSPACE FULLSCREEN MODAL */}
+      <Modal visible={workspaceModal} animationType="slide" onRequestClose={() => setWorkspaceModal(false)}>
+        <View style={[styles.workspaceContainer, { backgroundColor: colors.background, paddingTop: insets.top + 10 }]}>
+          {/* Workspace Top Header */}
+          <View style={styles.wsHeader}>
+            <TouchableOpacity onPress={() => setWorkspaceModal(false)} style={styles.wsBackBtn}>
+              <Ionicons name="arrow-back" size={22} color={colors.accent} />
+              <Text style={styles.wsBackText}>Clients List</Text>
+            </TouchableOpacity>
+            <View style={styles.wsHeaderBadge}>
+              <Text style={styles.wsHeaderBadgeText}>{selectedClient?.member_id || 'MM-2026-00001'}</Text>
+            </View>
+          </View>
+
+          {/* Client Title Banner */}
+          <View style={styles.wsBanner}>
+            <View style={styles.avatarPlaceholderLarge}>
+              <Text style={styles.avatarLetterLarge}>{selectedClient?.name?.[0]?.toUpperCase() || 'C'}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.wsClientName}>{selectedClient?.name}</Text>
+              <Text style={styles.wsClientMeta}>{selectedClient?.email}</Text>
+              <Text style={styles.wsClientGoal}>Goal: {(selectedClient?.fitness_goal || 'Maintenance').replace('_', ' ').toUpperCase()}</Text>
+            </View>
+          </View>
+
+          {/* Workspace Section Tabs Bar */}
+          <View style={styles.wsTabBar}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              {['Overview', 'Messages', 'Workouts', 'Diet', 'Appointments', 'Progress'].map(tabName => (
+                <TouchableOpacity
+                  key={tabName}
+                  style={[styles.wsTab, workspaceTab === tabName && styles.wsTabActive]}
+                  onPress={() => handleTabChange(tabName)}
+                >
+                  <Text style={[styles.wsTabText, workspaceTab === tabName && styles.wsTabTextActive]}>{tabName}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+
+          {/* Workspace Tab Content */}
+          <ScrollView contentContainerStyle={styles.wsContent}>
+            {/* OVERVIEW TAB */}
+            {workspaceTab === 'Overview' && (
+              <View style={styles.wsCard}>
+                <Text style={styles.wsCardTitle}>Athlete Overview</Text>
+                <View style={styles.wsGrid}>
+                  <View style={styles.wsBox}>
+                    <Text style={styles.wsBoxLabel}>MEMBER ID</Text>
+                    <Text style={[styles.wsBoxValue, { color: colors.accent }]}>{selectedClient?.member_id || 'MM-2026-00001'}</Text>
+                  </View>
+                  <View style={styles.wsBox}>
+                    <Text style={styles.wsBoxLabel}>STATUS</Text>
+                    <Text style={[styles.wsBoxValue, { color: '#4CAF50' }]}>ACTIVE</Text>
+                  </View>
+                  <View style={styles.wsBox}>
+                    <Text style={styles.wsBoxLabel}>HEIGHT</Text>
+                    <Text style={styles.wsBoxValue}>{selectedClient?.height_cm ? `${selectedClient.height_cm} cm` : '—'}</Text>
+                  </View>
+                  <View style={styles.wsBox}>
+                    <Text style={styles.wsBoxLabel}>WEIGHT</Text>
+                    <Text style={styles.wsBoxValue}>{selectedClient?.weight_kg ? `${selectedClient.weight_kg} kg` : '—'}</Text>
+                  </View>
+                  <View style={styles.wsBox}>
+                    <Text style={styles.wsBoxLabel}>BMI</Text>
+                    <Text style={styles.wsBoxValue}>{selectedClient?.bmi || '—'}</Text>
+                  </View>
+                  <View style={styles.wsBox}>
+                    <Text style={styles.wsBoxLabel}>DIET PREF</Text>
+                    <Text style={styles.wsBoxValue}>{(selectedClient?.dietary_preference || 'Non-Veg').toUpperCase()}</Text>
+                  </View>
                 </View>
               </View>
-            </View>
-            <View style={styles.profileGrid}>
-              <View style={styles.profileBox}>
-                <Text style={styles.profileBoxLabel}>Member Since</Text>
-                <Text style={styles.profileBoxValue}>
-                  {new Date(selectedClient.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
-                </Text>
-              </View>
-              <View style={styles.profileBox}>
-                <Text style={styles.profileBoxLabel}>Membership</Text>
-                <Text style={[styles.profileBoxValue, { color: selectedClient.membership?.status === 'active' ? colors.statusActive : colors.error }]}>
-                  {selectedClient.membership?.status?.toUpperCase() || 'None'}
-                </Text>
-              </View>
-              <View style={styles.profileBox}>
-                <Text style={styles.profileBoxLabel}>Health Records</Text>
-                <Text style={styles.profileBoxValue}>{selectedClient.healthMetrics?.length ?? 0}</Text>
-              </View>
-              <View style={styles.profileBox}>
-                <Text style={styles.profileBoxLabel}>Nutrition Logs</Text>
-                <Text style={styles.profileBoxValue}>{selectedClient.nutritionLogs?.length ?? 0}</Text>
-              </View>
-            </View>
-          </View>
-        )}
-      </ActionModal>
+            )}
 
-      <ActionModal
-        visible={memModal}
-        title={selectedClient?.membership ? 'Update Membership' : 'Add Membership'}
-        onClose={() => setMemModal(false)}
-        onSubmit={handleMembershipSubmit}
-        loading={memLoading}
-      >
-        <FormInput
-          label="Start Date (YYYY-MM-DD)"
-          value={memForm.start_date}
-          onChangeText={(v) => setMemForm(p => ({ ...p, start_date: v }))}
-          placeholder="2026-01-01"
-        />
-        <FormInput
-          label="End Date (YYYY-MM-DD)"
-          value={memForm.end_date}
-          onChangeText={(v) => setMemForm(p => ({ ...p, end_date: v }))}
-          placeholder="2026-12-31"
-        />
-        <Text style={styles.roleLabel}>Status</Text>
-        <View style={styles.roleRow}>
-          {['active', 'frozen', 'expired'].map(s => (
-            <TouchableOpacity
-              key={s} onPress={() => setMemForm(p => ({ ...p, status: s }))}
-              style={[styles.roleChip, memForm.status === s && styles.roleChipActive]}
-            >
-              <Text style={[styles.roleChipText, memForm.status === s && styles.roleChipTextActive]}>
-                {s.charAt(0).toUpperCase() + s.slice(1)}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </ActionModal>
+            {/* MESSAGES TAB */}
+            {workspaceTab === 'Messages' && (
+              <View style={styles.wsCard}>
+                <Text style={styles.wsCardTitle}>Direct Conversation</Text>
 
-      <ConfirmDialog
-        visible={deleteDialog}
-        title="Remove Client?"
-        message={`Are you sure you want to remove "${deleteTarget?.name}"? This will delete all their data.`}
-        onConfirm={handleDelete}
-        onCancel={() => { setDeleteDialog(false); setDeleteTarget(null); }}
-        loading={deleteLoading}
-      />
-
-      <Modal visible={aiWorkoutModal} transparent animationType="slide" onRequestClose={() => setAiWorkoutModal(false)}>
-        <View style={styles.aiModalOverlay}>
-          <View style={styles.aiModalSheet}>
-            <View style={styles.aiModalHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Ionicons name="sparkles" size={18} color={colors.accent} />
-                <Text style={styles.aiModalTitle}>AI Workout Plan</Text>
-              </View>
-              <TouchableOpacity onPress={() => setAiWorkoutModal(false)}>
-                <Ionicons name="close" size={22} color={colors.textSecondary} />
-              </TouchableOpacity>
-            </View>
-            {aiWorkoutClient && <Text style={styles.aiModalSub}>Generated for {aiWorkoutClient.name}</Text>}
-            {aiWorkoutLoading ? (
-              <View style={{ alignItems: 'center', paddingVertical: 32, gap: 12 }}>
-                <ActivityIndicator size="large" color={colors.accent} />
-                <Text style={{ color: colors.textMuted, fontSize: 13 }}>Gemini is generating a plan…</Text>
-              </View>
-            ) : aiWorkoutResult?.error ? (
-              <Text style={{ color: colors.error, padding: 16, fontSize: 13 }}>{aiWorkoutResult.error}</Text>
-            ) : aiWorkoutResult ? (
-              <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator={false}>
-                {aiWorkoutResult.rationale && (
-                  <Text style={styles.aiRationale}>{aiWorkoutResult.rationale}</Text>
+                {chatLoading ? (
+                  <ActivityIndicator color={colors.accent} style={{ padding: 20 }} />
+                ) : (
+                  <View style={styles.chatBox}>
+                    {messages.length > 0 ? (
+                      messages.map(m => (
+                        <View
+                          key={m.id}
+                          style={[
+                            styles.msgBubble,
+                            m.sender_id === trainerId ? styles.msgTrainer : styles.msgClient
+                          ]}
+                        >
+                          <Text style={styles.msgText}>{m.content}</Text>
+                          <Text style={styles.msgTime}>
+                            {new Date(m.created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </Text>
+                        </View>
+                      ))
+                    ) : (
+                      <Text style={styles.emptySub}>No messages yet. Send a message to start the conversation.</Text>
+                    )}
+                  </View>
                 )}
-                {(aiWorkoutResult.plan || []).map((ex, i) => (
-                  <View key={i} style={styles.aiExRow}>
-                    <View style={styles.aiExNum}><Text style={styles.aiExNumText}>{i + 1}</Text></View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.aiExName}>{ex.name || ex.exercise}</Text>
-                      {ex.sets && <Text style={styles.aiExDetail}>{ex.sets} sets × {ex.reps} reps{ex.rest ? ` · ${ex.rest} rest` : ''}</Text>}
-                      {ex.notes && <Text style={styles.aiExNote}>{ex.notes}</Text>}
+
+                <View style={styles.chatInputRow}>
+                  <TextInput
+                    style={styles.chatInput}
+                    placeholder="Write instructions or guidance..."
+                    placeholderTextColor={colors.textMuted}
+                    value={inputMsg}
+                    onChangeText={setInputMsg}
+                  />
+                  <TouchableOpacity style={styles.sendBtn} onPress={handleSendMessage}>
+                    <Ionicons name="send" size={18} color={colors.onPrimary} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+
+            {/* WORKOUTS TAB */}
+            {workspaceTab === 'Workouts' && (
+              <View style={styles.wsCard}>
+                <View style={styles.cardHeaderRow}>
+                  <Text style={styles.wsCardTitle}>Assigned Workouts</Text>
+                  <TouchableOpacity style={styles.actionPillBtn} onPress={() => setWorkoutModal(true)}>
+                    <Ionicons name="add-circle" size={16} color={colors.onPrimary} />
+                    <Text style={styles.actionPillText}>Assign Workout</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {clientWorkouts.length > 0 ? (
+                  clientWorkouts.map(w => (
+                    <View key={w.id} style={styles.itemRow}>
+                      <Ionicons name="barbell-outline" size={24} color={colors.accent} />
+                      <View style={{ flex: 1, marginLeft: 10 }}>
+                        <Text style={styles.itemTitle}>{w.title || w.name}</Text>
+                        <Text style={styles.itemSub}>{w.description || 'Target routine'}</Text>
+                      </View>
                     </View>
-                  </View>
-                ))}
-                {aiWorkoutResult.difficulty && (
-                  <View style={styles.difficultyPill}>
-                    <Ionicons name="barbell-outline" size={13} color={colors.accent} />
-                    <Text style={styles.difficultyText}>Difficulty: {aiWorkoutResult.difficulty}</Text>
-                  </View>
+                  ))
+                ) : (
+                  <Text style={styles.emptySub}>No workouts assigned to this client yet.</Text>
                 )}
-              </ScrollView>
-            ) : null}
-          </View>
+              </View>
+            )}
+
+            {/* DIET TAB */}
+            {workspaceTab === 'Diet' && (
+              <View style={styles.wsCard}>
+                <View style={styles.cardHeaderRow}>
+                  <Text style={styles.wsCardTitle}>Nutrition Strategy</Text>
+                  <TouchableOpacity style={styles.actionPillBtn} onPress={() => setDietModal(true)}>
+                    <Ionicons name="nutrition" size={16} color={colors.onPrimary} />
+                    <Text style={styles.actionPillText}>Assign Plan</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {activeDietPlan ? (
+                  <View style={styles.dietBox}>
+                    <Text style={styles.dietTitle}>{activeDietPlan.title}</Text>
+                    <View style={styles.macroStrip}>
+                      <View style={styles.macroPill}>
+                        <Text style={styles.macroPillLabel}>CALORIES</Text>
+                        <Text style={[styles.macroPillVal, { color: colors.accent }]}>{activeDietPlan.daily_calories} kcal</Text>
+                      </View>
+                      <View style={styles.macroPill}>
+                        <Text style={styles.macroPillLabel}>PROTEIN</Text>
+                        <Text style={styles.macroPillVal}>{activeDietPlan.daily_protein}g</Text>
+                      </View>
+                      <View style={styles.macroPill}>
+                        <Text style={styles.macroPillLabel}>CARBS</Text>
+                        <Text style={styles.macroPillVal}>{activeDietPlan.daily_carbs}g</Text>
+                      </View>
+                      <View style={styles.macroPill}>
+                        <Text style={styles.macroPillLabel}>FAT</Text>
+                        <Text style={styles.macroPillVal}>{activeDietPlan.daily_fat}g</Text>
+                      </View>
+                    </View>
+                    {activeDietPlan.notes ? <Text style={styles.dietNotes}>Notes: {activeDietPlan.notes}</Text> : null}
+                  </View>
+                ) : (
+                  <Text style={styles.emptySub}>No active diet plan assigned. Tap 'Assign Plan' to create one.</Text>
+                )}
+              </View>
+            )}
+
+            {/* APPOINTMENTS TAB */}
+            {workspaceTab === 'Appointments' && (
+              <View style={styles.wsCard}>
+                <View style={styles.cardHeaderRow}>
+                  <Text style={styles.wsCardTitle}>Scheduled Appointments</Text>
+                  <TouchableOpacity style={styles.actionPillBtn} onPress={() => setAppointModal(true)}>
+                    <Ionicons name="calendar" size={16} color={colors.onPrimary} />
+                    <Text style={styles.actionPillText}>Schedule</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {appointments.length > 0 ? (
+                  appointments.map(app => (
+                    <View key={app.id} style={styles.itemRow}>
+                      <Ionicons name="calendar-outline" size={24} color={colors.accent} />
+                      <View style={{ flex: 1, marginLeft: 10 }}>
+                        <Text style={styles.itemTitle}>{app.appointment_type} ({app.status.toUpperCase()})</Text>
+                        <Text style={styles.itemSub}>{app.appointment_date} at {app.appointment_time}</Text>
+                        {app.notes ? <Text style={styles.itemSub}>Notes: {app.notes}</Text> : null}
+                      </View>
+                    </View>
+                  ))
+                ) : (
+                  <Text style={styles.emptySub}>No appointments scheduled with this client.</Text>
+                )}
+              </View>
+            )}
+
+            {/* PROGRESS TAB */}
+            {workspaceTab === 'Progress' && (
+              <View style={styles.wsCard}>
+                <Text style={styles.wsCardTitle}>Historical Progress & Biometrics</Text>
+                {healthMetrics.length > 0 ? (
+                  healthMetrics.map(hm => (
+                    <View key={hm.id} style={styles.itemRow}>
+                      <Ionicons name="scale-outline" size={24} color={colors.accent} />
+                      <View style={{ flex: 1, marginLeft: 10 }}>
+                        <Text style={styles.itemTitle}>Weight: {hm.weight_kg} kg | BMI: {hm.bmi || '—'}</Text>
+                        <Text style={styles.itemSub}>Recorded: {new Date(hm.recorded_at).toLocaleDateString('en-IN')}</Text>
+                        {hm.notes ? <Text style={styles.itemSub}>{hm.notes}</Text> : null}
+                      </View>
+                    </View>
+                  ))
+                ) : (
+                  <Text style={styles.emptySub}>No recorded historical progress records for this client.</Text>
+                )}
+              </View>
+            )}
+            <View style={{ height: 60 }} />
+          </ScrollView>
         </View>
       </Modal>
+
+      {/* ASSIGN WORKOUT MODAL */}
+      <ActionModal
+        visible={workoutModal}
+        title="Assign Workout Routine"
+        onClose={() => setWorkoutModal(false)}
+        onSubmit={handleCreateWorkout}
+        loading={workoutLoading}
+      >
+        <FormInput label="Routine Title" value={workoutForm.title} onChangeText={v => setWorkoutForm(p => ({ ...p, title: v }))} placeholder="e.g. Chest & Triceps Hypertrophy" />
+        <FormInput label="Exercise Details & Sets" value={workoutForm.description} onChangeText={v => setWorkoutForm(p => ({ ...p, description: v }))} placeholder="4 sets Bench Press, 3 sets Incline DB Press" multiline />
+      </ActionModal>
+
+      {/* ASSIGN DIET MODAL */}
+      <ActionModal
+        visible={dietModal}
+        title="Assign Nutrition Strategy"
+        onClose={() => setDietModal(false)}
+        onSubmit={handleCreateDietPlan}
+        loading={dietLoading}
+      >
+        <FormInput label="Strategy Title" value={dietForm.title} onChangeText={v => setDietForm(p => ({ ...p, title: v }))} placeholder="Title" />
+        <FormInput label="Daily Calories (kcal)" value={dietForm.calories} onChangeText={v => setDietForm(p => ({ ...p, calories: v }))} keyboardType="numeric" />
+        <FormInput label="Protein (g)" value={dietForm.protein} onChangeText={v => setDietForm(p => ({ ...p, protein: v }))} keyboardType="numeric" />
+        <FormInput label="Carbs (g)" value={dietForm.carbs} onChangeText={v => setDietForm(p => ({ ...p, carbs: v }))} keyboardType="numeric" />
+        <FormInput label="Fat (g)" value={dietForm.fat} onChangeText={v => setDietForm(p => ({ ...p, fat: v }))} keyboardType="numeric" />
+        <FormInput label="Trainer Notes" value={dietForm.notes} onChangeText={v => setDietForm(p => ({ ...p, notes: v }))} placeholder="Guidelines for athlete" multiline />
+      </ActionModal>
+
+      {/* SCHEDULE APPOINTMENT MODAL */}
+      <ActionModal
+        visible={appointModal}
+        title="Schedule Session Appointment"
+        onClose={() => setAppointModal(false)}
+        onSubmit={handleCreateAppointment}
+        loading={appointLoading}
+      >
+        <FormInput label="Date (YYYY-MM-DD)" value={appointForm.date} onChangeText={v => setAppointForm(p => ({ ...p, date: v }))} placeholder="2026-06-15" />
+        <FormInput label="Time" value={appointForm.time} onChangeText={v => setAppointForm(p => ({ ...p, time: v }))} placeholder="10:00 AM" />
+        <FormInput label="Type" value={appointForm.type} onChangeText={v => setAppointForm(p => ({ ...p, type: v }))} placeholder="Consultation / Form Check" />
+        <FormInput label="Notes" value={appointForm.notes} onChangeText={v => setAppointForm(p => ({ ...p, notes: v }))} placeholder="Session notes" multiline />
+      </ActionModal>
 
       <Toast {...toast} onHide={() => setToast(t => ({ ...t, visible: false }))} />
     </View>
@@ -557,79 +751,93 @@ export default function TrainerClientsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 14 },
-  searchCard: { backgroundColor: colors.surface, borderRadius: 18, padding: 14, marginTop: 14, marginBottom: 12, borderWidth: 1, borderColor: colors.border },
-  searchRow:  { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surfaceContainerLow, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11, borderWidth: 1, borderColor: colors.border },
-  searchInput:{ flex: 1, fontSize: 14, color: colors.heading, fontWeight: '400' },
-  chip:             { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 100, backgroundColor: colors.surfaceContainerHigh, marginRight: 8, borderWidth: 1, borderColor: colors.border },
-  chipActive:       { backgroundColor: colors.accentDim, borderColor: colors.accent },
-  chipText:         { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
-  chipTextActive:   { color: colors.accent },
-  chipCount:        { minWidth: 20, height: 20, borderRadius: 7, backgroundColor: colors.border, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  chipCountActive:  { backgroundColor: 'rgba(232,232,64,0.2)' },
-  chipCountText:    { fontSize: 10, fontWeight: '700', color: colors.textSecondary },
-  chipCountTextActive: { color: colors.accent },
-  summaryRow:    { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
-  summaryText:   { fontSize: 13, color: colors.textMuted },
-  addClientBtn:  { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.accent, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12 },
-  addClientText: { fontSize: 12, fontWeight: '700', color: colors.onPrimary },
+  container: { flex: 1, paddingHorizontal: 14 },
+  searchCard: { backgroundColor: colors.surface, borderRadius: 18, padding: 16, marginTop: 14, marginBottom: 12, borderWidth: 1, borderColor: colors.border },
+  workspaceHeaderTitle: { fontSize: 20, fontWeight: 'bold', color: colors.accent },
+  workspaceHeaderSub: { fontSize: 13, color: colors.textSecondary, marginBottom: 12 },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surfaceContainerLow, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: colors.border },
+  searchInput: { flex: 1, fontSize: 14, color: colors.heading },
+  chip: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 100, backgroundColor: colors.surfaceContainerHigh, marginRight: 8, borderWidth: 1, borderColor: colors.border },
+  chipActive: { backgroundColor: colors.accentDim, borderColor: colors.accent },
+  chipText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
+  chipTextActive: { color: colors.accent, fontWeight: 'bold' },
+  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
+  summaryText: { fontSize: 13, color: colors.textMuted },
+  addClientBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.accent, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12 },
+  addClientText: { fontSize: 12, fontWeight: 'bold', color: colors.onPrimary },
   loadingCenter: { alignItems: 'center', paddingVertical: 48, gap: 12 },
-  loadingText:   { color: colors.textMuted, fontSize: 14 },
-  clientCard: { backgroundColor: colors.surface, borderRadius: 22, padding: 18, borderWidth: 1, borderColor: colors.border },
-  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 },
-  avatarPlaceholder: { width: 58, height: 58, borderRadius: 17, backgroundColor: colors.accentDim, borderWidth: 2, borderColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
-  avatarLetter:      { fontSize: 22, fontWeight: '800', color: colors.accent },
-  clientName: { fontSize: 17, fontWeight: '700', color: colors.heading, marginBottom: 2 },
-  clientGoal: { fontSize: 12, color: colors.textSecondary, fontWeight: '500' },
-  clientRole: { fontSize: 10, color: colors.textMuted, fontWeight: '600', letterSpacing: 0.5, marginTop: 2 },
-  statusBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 100 },
-  statusDot:   { width: 6, height: 6, borderRadius: 3 },
-  statusText:  { fontSize: 11, fontWeight: '700', textTransform: 'capitalize', letterSpacing: 0.4 },
-  infoGrid: { flexDirection: 'row', gap: 8, marginBottom: 10 },
-  infoBox:  { flex: 1, backgroundColor: colors.surfaceContainerLow, borderRadius: 12, padding: 10, borderWidth: 1, borderColor: colors.border },
-  infoLabel:{ fontSize: 10, color: colors.textMuted, fontWeight: '500', marginBottom: 4 },
-  infoValue:{ fontSize: 14, fontWeight: '700', color: colors.heading },
-  membershipRow:   { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.border, marginBottom: 10 },
-  membershipText:  { flex: 1, fontSize: 12, color: colors.textSecondary, fontWeight: '500' },
-  progressRingSmall: {},
-  actionRow:       { flexDirection: 'row', gap: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border },
-  actionBtn:       { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 11, borderRadius: 12, backgroundColor: colors.surfaceContainerHigh, borderWidth: 1, borderColor: colors.border },
-  actionBtnText:   { fontSize: 12, fontWeight: '600', color: colors.textBody },
-  actionBtnDanger: { width: 44, height: 44, borderRadius: 12, backgroundColor: colors.errorContainer, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(244,67,54,0.2)' },
-  emptyState:   { alignItems: 'center', paddingVertical: 48, gap: 12 },
-  emptyText:    { color: colors.textMuted, fontSize: 15, fontWeight: '500' },
-  emptyAddBtn:  { backgroundColor: colors.accent, paddingHorizontal: 22, paddingVertical: 10, borderRadius: 12 },
-  emptyAddText: { color: colors.onPrimary, fontWeight: '700', fontSize: 13 },
-  profileHero:       { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 18 },
-  profileName:       { fontSize: 18, fontWeight: '800', color: colors.heading },
-  profileEmail:      { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
-  rolePill:          { backgroundColor: colors.accentDim, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 100, alignSelf: 'flex-start', marginTop: 6, borderWidth: 1, borderColor: 'rgba(232,232,64,0.2)' },
-  rolePillText:      { fontSize: 10, fontWeight: '700', color: colors.accent },
-  profileGrid:       { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  profileBox:        { backgroundColor: colors.surfaceContainerLow, borderRadius: 12, padding: 14, width: '47%', borderWidth: 1, borderColor: colors.border },
-  profileBoxLabel:   { fontSize: 10, color: colors.textMuted, fontWeight: '500', marginBottom: 4 },
-  profileBoxValue:   { fontSize: 15, fontWeight: '700', color: colors.heading },
-  roleLabel:         { fontSize: 12, fontWeight: '600', color: colors.textSecondary, marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.5 },
-  roleRow:           { flexDirection: 'row', gap: 8, marginBottom: 14 },
-  roleChip:          { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 100, backgroundColor: colors.surfaceContainerHigh, borderWidth: 1, borderColor: colors.border },
-  roleChipActive:    { backgroundColor: colors.accentDim, borderColor: colors.accent },
-  roleChipText:      { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
-  roleChipTextActive:{ color: colors.accent },
-  riskBadge:     { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 100 },
-  riskDot:       { width: 6, height: 6, borderRadius: 3 },
-  riskBadgeText: { fontSize: 9, fontWeight: '800', letterSpacing: 0.5 },
-  aiModalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
-  aiModalSheet:   { backgroundColor: colors.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 22, paddingBottom: 40, borderWidth: 1, borderColor: colors.border },
-  aiModalHeader:  { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  aiModalTitle:   { fontSize: 16, fontWeight: '800', color: colors.heading },
-  aiModalSub:     { fontSize: 12, color: colors.textMuted, marginBottom: 16 },
-  aiRationale:    { fontSize: 13, color: colors.textBody, lineHeight: 20, marginBottom: 14, fontStyle: 'italic', padding: 12, backgroundColor: colors.surfaceContainerLow, borderRadius: 12 },
-  aiExRow:        { flexDirection: 'row', gap: 12, marginBottom: 12, alignItems: 'flex-start' },
-  aiExNum:        { width: 26, height: 26, borderRadius: 8, backgroundColor: colors.accentDim, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  aiExNumText:    { fontSize: 11, fontWeight: '800', color: colors.accent },
-  aiExName:       { fontSize: 14, fontWeight: '700', color: colors.heading },
-  aiExDetail:     { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
-  aiExNote:       { fontSize: 11, color: colors.textMuted, marginTop: 2, fontStyle: 'italic' },
-  difficultyPill: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.accentDim, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 100, alignSelf: 'flex-start', marginTop: 12 },
-  difficultyText: { fontSize: 13, fontWeight: '700', color: colors.accent },
+  loadingText: { color: colors.textMuted, fontSize: 14 },
+  clientCard: { backgroundColor: colors.surface, borderRadius: 20, padding: 16, borderWidth: 1, borderColor: colors.border },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  avatarPlaceholder: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.accentDim, borderWidth: 1, borderColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  avatarLetter: { fontSize: 20, fontWeight: 'bold', color: colors.accent },
+  clientName: { fontSize: 16, fontWeight: 'bold', color: colors.heading },
+  clientMemberId: { fontSize: 12, fontWeight: 'bold', color: colors.accent },
+  clientEmail: { fontSize: 11, color: colors.textSecondary },
+  statusPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 100 },
+  statusPillText: { fontSize: 10, fontWeight: 'bold' },
+  cardInfoGrid: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  cardInfoBox: { flex: 1, backgroundColor: colors.surfaceContainerLow, borderRadius: 10, padding: 8, borderWidth: 1, borderColor: colors.border },
+  cardInfoLabel: { fontSize: 9, fontWeight: 'bold', color: colors.textMuted },
+  cardInfoValue: { fontSize: 13, fontWeight: 'bold', color: colors.heading, marginTop: 2 },
+  cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border },
+  openWorkspaceText: { fontSize: 12, fontWeight: 'bold', color: colors.accent },
+  emptyState: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 20 },
+  emptyTitle: { color: colors.heading, fontSize: 18, fontWeight: 'bold', marginTop: 12 },
+  emptySub: { color: colors.textMuted, fontSize: 13, textAlign: 'center', marginTop: 6, marginBottom: 16, lineHeight: 18 },
+  emptyAddBtn: { backgroundColor: colors.accent, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 12 },
+  emptyAddText: { color: colors.onPrimary, fontWeight: 'bold', fontSize: 14 },
+  modalSub: { fontSize: 13, color: colors.textSecondary, marginBottom: 12 },
+  selectRow: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, marginBottom: 8 },
+  selectRowActive: { borderColor: colors.accent, backgroundColor: colors.accentDim },
+  selectName: { fontSize: 14, fontWeight: 'bold', color: colors.heading },
+  selectId: { fontSize: 12, color: colors.textSecondary },
+  noUnassignedText: { color: colors.textMuted, fontSize: 13, textAlign: 'center', paddingVertical: 20 },
+  // Workspace Modal Styles
+  workspaceContainer: { flex: 1 },
+  wsHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 10 },
+  wsBackBtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  wsBackText: { fontSize: 14, fontWeight: 'bold', color: colors.accent },
+  wsHeaderBadge: { backgroundColor: colors.accentDim, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 100, borderWidth: 1, borderColor: colors.accent },
+  wsHeaderBadgeText: { fontSize: 12, fontWeight: 'bold', color: colors.accent },
+  wsBanner: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
+  avatarPlaceholderLarge: { width: 56, height: 56, borderRadius: 16, backgroundColor: colors.accentDim, borderWidth: 2, borderColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  avatarLetterLarge: { fontSize: 24, fontWeight: 'bold', color: colors.accent },
+  wsClientName: { fontSize: 20, fontWeight: 'bold', color: colors.heading },
+  wsClientMeta: { fontSize: 12, color: colors.textSecondary },
+  wsClientGoal: { fontSize: 12, fontWeight: 'bold', color: colors.accent, marginTop: 2 },
+  wsTabBar: { height: 48, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface },
+  wsTab: { paddingHorizontal: 16, justifyContent: 'center', height: '100%', borderBottomWidth: 3, borderBottomColor: 'transparent' },
+  wsTabActive: { borderBottomColor: colors.accent },
+  wsTabText: { fontSize: 13, fontWeight: 'bold', color: colors.textSecondary },
+  wsTabTextActive: { color: colors.accent },
+  wsContent: { padding: 16 },
+  wsCard: { backgroundColor: colors.surface, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: colors.border, marginBottom: 16 },
+  wsCardTitle: { fontSize: 16, fontWeight: 'bold', color: colors.heading, marginBottom: 12 },
+  wsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  wsBox: { width: '48%', backgroundColor: colors.surfaceContainerLow, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border },
+  wsBoxLabel: { fontSize: 10, fontWeight: 'bold', color: colors.textMuted },
+  wsBoxValue: { fontSize: 14, fontWeight: 'bold', color: colors.heading, marginTop: 4 },
+  cardHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  actionPillBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.accent, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 100 },
+  actionPillText: { fontSize: 12, fontWeight: 'bold', color: colors.onPrimary },
+  chatBox: { gap: 10, marginBottom: 14, maxHeight: 280 },
+  msgBubble: { padding: 12, borderRadius: 14, maxWidth: '80%' },
+  msgTrainer: { alignSelf: 'flex-end', backgroundColor: 'rgba(232,232,64,0.18)', borderWidth: 1, borderColor: colors.accent },
+  msgClient: { alignSelf: 'flex-start', backgroundColor: colors.surfaceContainerLow, borderWidth: 1, borderColor: colors.border },
+  msgText: { fontSize: 14, color: colors.heading },
+  msgTime: { fontSize: 9, color: colors.textMuted, marginTop: 4, textAlign: 'right' },
+  chatInputRow: { flexDirection: 'row', gap: 10 },
+  chatInput: { flex: 1, height: 48, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, paddingHorizontal: 14, fontSize: 14, color: colors.heading },
+  sendBtn: { width: 48, height: 48, borderRadius: 12, backgroundColor: colors.accent, justifyContent: 'center', alignItems: 'center' },
+  itemRow: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, marginBottom: 8, backgroundColor: colors.surfaceContainerLow },
+  itemTitle: { fontSize: 14, fontWeight: 'bold', color: colors.heading },
+  itemSub: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+  dietBox: { backgroundColor: colors.surfaceContainerLow, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: colors.border },
+  dietTitle: { fontSize: 16, fontWeight: 'bold', color: colors.heading, marginBottom: 10 },
+  macroStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  macroPill: { backgroundColor: colors.surface, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: colors.border },
+  macroPillLabel: { fontSize: 9, fontWeight: 'bold', color: colors.textMuted },
+  macroPillVal: { fontSize: 13, fontWeight: 'bold', color: colors.heading, marginTop: 2 },
+  dietNotes: { fontSize: 12, color: colors.textSecondary, marginTop: 10, fontStyle: 'italic' },
 });
