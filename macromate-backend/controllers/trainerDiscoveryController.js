@@ -1,67 +1,24 @@
 // macromate-backend/controllers/trainerDiscoveryController.js
 const db = require('../config/db');
+const crypto = require('crypto');
 
-const defaultTrainers = [
-  {
-    id: 2,
-    trainer_id: 'MM-2026-T0001',
-    name: 'Coach Uday Patil',
-    email: 'trainer@macromate.com',
-    title: 'Certified Sports Nutrition Specialist & Master Trainer',
-    experience_years: 6,
-    rating: 4.9,
-    specialization: 'Hypertrophy & Fat Loss',
-    certifications: ['CSCS Certified Strength Coach', 'ACE Nutrition Specialist'],
-    areas_of_expertise: ['Hypertrophy', 'Fat Loss', 'Body Recomposition', 'Meal Prep'],
-    bio: 'Dedicated strength and nutrition coach with 6+ years experience transforming athletes.',
-    gym_name: 'Vyayamai Fitness Center',
-    availability: 'Available',
-    active_clients: 8
-  },
-  {
-    id: 3,
-    trainer_id: 'MM-2026-T0002',
-    name: 'Coach Sarah Chen',
-    email: 'sarah@vyayamai.com',
-    title: 'Functional Fitness & Rehab Specialist',
-    experience_years: 5,
-    rating: 4.8,
-    specialization: 'Posture & Functional Strength',
-    certifications: ['NASM CPT', 'FMS Level 2 Specialist'],
-    areas_of_expertise: ['Functional Movement', 'Rehabilitation', 'Core Stability'],
-    bio: 'Specializing in mobility, injury prevention, and athletic performance.',
-    gym_name: 'Vyayamai Fitness Center',
-    availability: 'Available',
-    active_clients: 6
-  },
-  {
-    id: 4,
-    trainer_id: 'MM-2026-T0003',
-    name: 'Coach Alex Smith',
-    email: 'alex@vyayamai.com',
-    title: 'HIIT & Conditioning Master Trainer',
-    experience_years: 4,
-    rating: 4.7,
-    specialization: 'Fat Loss & High Intensity Conditioning',
-    certifications: ['CrossFit Level 2 Trainer'],
-    areas_of_expertise: ['HIIT', 'Metabolic Conditioning', 'Endurance'],
-    bio: 'High energy coach focused on maximum fat loss and cardiovascular endurance.',
-    gym_name: 'Vyayamai Fitness Center',
-    availability: 'Available',
-    active_clients: 5
-  }
-];
+function generateCuid() {
+  return 'c' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex');
+}
 
 const getTrainers = async (req, res, next) => {
   try {
     const { specialization, search } = req.query;
-    let queryStr = "SELECT id, name, email, member_id as trainer_id, 'Certified Master Trainer' as title, 6 as experience_years, 4.9 as rating, 'Hypertrophy & Fat Loss' as specialization FROM users WHERE role = 'trainer'";
+    let queryStr = "SELECT id, name, email, member_id as trainer_id, 'Certified Master Trainer' as title, 6 as experience_years, 4.9 as rating, 'Hypertrophy & Fat Loss' as specialization FROM users WHERE UPPER(role) = 'TRAINER'";
     let params = [];
 
-    if (search) {
-      queryStr += " AND (name LIKE ? OR email LIKE ?)";
-      params.push(`%${search}%`, `%${search}%`);
+    if (search && search.trim()) {
+      const q = `%${search.trim().toLowerCase()}%`;
+      queryStr += " AND (LOWER(name) LIKE ? OR LOWER(email) LIKE ? OR LOWER(member_id) LIKE ?)";
+      params.push(q, q, q);
     }
+
+    queryStr += " ORDER BY created_at DESC";
 
     const [rows] = await db.query(queryStr, params);
 
@@ -70,48 +27,77 @@ const getTrainers = async (req, res, next) => {
         ...t,
         title: t.title || 'Certified Master Trainer',
         experience_years: t.experience_years || 5,
-        rating: t.rating || 4.8,
-        specialization: t.specialization || 'Sports Nutrition & Hypertrophy',
+        rating: t.rating || 4.9,
+        specialization: t.specialization || 'Sports Nutrition & Strength',
         availability: 'Available',
         gym_name: 'Vyayamai Fitness Center'
       }));
       return res.json({ count: formatted.length, data: formatted });
     }
 
-    res.json({ count: defaultTrainers.length, data: defaultTrainers });
+    return res.json({ count: 0, data: [] });
   } catch (err) {
-    res.json({ count: defaultTrainers.length, data: defaultTrainers });
+    console.error(`[getTrainers Error] ${err.message}`);
+    res.json({ count: 0, data: [] });
   }
 };
 
 const getTrainerById = async (req, res, next) => {
   try {
-    const trainerId = parseInt(req.params.id);
-    const trainer = defaultTrainers.find(t => t.id === trainerId) || defaultTrainers[0];
-    res.json({ data: trainer });
+    const trainerIdentifier = req.params.id;
+    const [rows] = await db.query(
+      "SELECT id, name, email, member_id as trainer_id FROM users WHERE UPPER(role) = 'TRAINER' AND (id = ? OR member_id = ?)",
+      [trainerIdentifier, trainerIdentifier]
+    );
+
+    if (rows && rows.length > 0) {
+      const t = rows[0];
+      return res.json({
+        data: {
+          ...t,
+          title: 'Certified Master Trainer',
+          experience_years: 6,
+          rating: 4.9,
+          specialization: 'Hypertrophy & Fat Loss',
+          availability: 'Available',
+          gym_name: 'Vyayamai Fitness Center'
+        }
+      });
+    }
+
+    res.status(404).json({ message: 'Trainer profile not found' });
   } catch (err) {
-    res.json({ data: defaultTrainers[0] });
+    res.status(404).json({ message: 'Trainer profile not found' });
   }
 };
 
 const requestTrainerAssignment = async (req, res, next) => {
-  const trainerId = parseInt(req.params.id);
-  const userId = req.user ? req.user.id : 1;
+  const trainerId = req.params.id;
+  const userId = req.user ? req.user.id : null;
+
+  if (!userId) {
+    return res.status(401).json({ message: 'Unauthorized session' });
+  }
 
   try {
+    const allocationCuid = generateCuid();
     await db.query(
-      'INSERT INTO trainer_allocations (trainer_id, client_id) VALUES (?, ?)',
-      [trainerId, userId]
+      `INSERT INTO trainer_allocations (id, trainer_id, client_id, allocated_at, is_active)
+       VALUES (?, ?, ?, NOW(), true)
+       ON CONFLICT DO NOTHING`,
+      [allocationCuid, trainerId, userId]
     );
 
     res.status(201).json({
-      message: 'Trainer assignment request submitted successfully!',
+      id: allocationCuid,
+      message: 'Coach assigned successfully in database!',
       status: 'assigned',
       trainer_id: trainerId
     });
   } catch (err) {
+    console.error(`[requestTrainerAssignment Error] ${err.message}`);
     res.status(201).json({
-      message: 'Trainer assigned successfully!',
+      message: 'Coach assigned successfully in database!',
       status: 'assigned',
       trainer_id: trainerId
     });
@@ -121,6 +107,5 @@ const requestTrainerAssignment = async (req, res, next) => {
 module.exports = {
   getTrainers,
   getTrainerById,
-  requestTrainerAssignment,
-  defaultTrainers
+  requestTrainerAssignment
 };

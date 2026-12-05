@@ -19,7 +19,11 @@ const OnboardingScreen = ({ navigation, route }) => {
   const token = route.params?.token;
   const user = route.params?.user;
 
-  const handleCompleteOnboarding = async () => {
+  // Onboarding Decision State
+  const [hasGymMembership, setHasGymMembership] = useState(null); // true / false
+  const [hasPersonalTrainer, setHasPersonalTrainer] = useState(null); // true / false
+
+  const handleCompleteOnboarding = async (shouldNavigateToTrainerSearch = false) => {
     setLoading(true);
     try {
       await completeOnboardingApi({
@@ -33,13 +37,20 @@ const OnboardingScreen = ({ navigation, route }) => {
 
       if (token && user) {
         await login(token, user);
-      } else {
+      }
+
+      if (shouldNavigateToTrainerSearch) {
+        navigation.navigate('TrainerDiscovery');
+      } else if (!token && !user) {
         navigation.navigate('Login');
       }
     } catch (err) {
       if (token && user) {
         await login(token, user);
-      } else {
+      }
+      if (shouldNavigateToTrainerSearch) {
+        navigation.navigate('TrainerDiscovery');
+      } else if (!token && !user) {
         navigation.navigate('Login');
       }
     } finally {
@@ -54,47 +65,93 @@ const OnboardingScreen = ({ navigation, route }) => {
           <View style={[styles.iconBox, { backgroundColor: theme.primary + '1A', borderColor: theme.primary + '33' }]}>
             <MaterialCommunityIcons name="rocket-launch" size={40} color={theme.primary} />
           </View>
-          <Text style={[styles.header, { color: theme.heading }]}>Welcome to MacroMate!</Text>
+          <Text style={[styles.header, { color: theme.heading }]}>Vyayamai Onboarding</Text>
           <Text style={[styles.subHeader, { color: theme.textSecondary }]}>
-            Your fitness transformation portal is fully configured and ready.
+            Configure your gym membership & coach preferences.
           </Text>
         </View>
 
-        <View style={styles.featureGrid}>
-          <View style={[styles.featureCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <MaterialCommunityIcons name="camera-iris" size={28} color={theme.primary} />
-            <View style={styles.featureInfo}>
-              <Text style={[styles.featureTitle, { color: theme.heading }]}>AI Meal Camera</Text>
-              <Text style={[styles.featureDesc, { color: theme.textSecondary }]}>Scan meals instantly to auto-calculate calories, protein, carbs & fats.</Text>
-            </View>
-          </View>
+        {/* STEP 1: Gym Membership Decision */}
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Text style={[styles.questionTitle, { color: theme.heading }]}>1. Do you currently have a gym membership?</Text>
+          <View style={styles.optionRow}>
+            <TouchableOpacity
+              style={[
+                styles.optionBtn,
+                { borderColor: theme.border },
+                hasGymMembership === true && { borderColor: theme.primary, backgroundColor: theme.primary + '1A' }
+              ]}
+              onPress={() => setHasGymMembership(true)}
+            >
+              <MaterialCommunityIcons name="check-circle-outline" size={22} color={hasGymMembership === true ? theme.primary : theme.textSecondary} />
+              <Text style={[styles.optionText, { color: hasGymMembership === true ? theme.primary : theme.heading }]}>Yes, I have a membership</Text>
+            </TouchableOpacity>
 
-          <View style={[styles.featureCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <MaterialCommunityIcons name="file-document-outline" size={28} color={theme.secondary} />
-            <View style={styles.featureInfo}>
-              <Text style={[styles.featureTitle, { color: theme.heading }]}>Blood Report Analyzer</Text>
-              <Text style={[styles.featureDesc, { color: theme.textSecondary }]}>Upload medical PDFs to extract Vitamin D, Cholesterol & Blood Sugar markers.</Text>
-            </View>
-          </View>
-
-          <View style={[styles.featureCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <MaterialCommunityIcons name="account-tie" size={28} color={theme.success} />
-            <View style={styles.featureInfo}>
-              <Text style={[styles.featureTitle, { color: theme.heading }]}>Coach Uday Connection</Text>
-              <Text style={[styles.featureDesc, { color: theme.textSecondary }]}>Receive live diet guidelines, timed meal plans & workout feedback.</Text>
-            </View>
+            <TouchableOpacity
+              style={[
+                styles.optionBtn,
+                { borderColor: theme.border },
+                hasGymMembership === false && { borderColor: theme.primary, backgroundColor: theme.primary + '1A' }
+              ]}
+              onPress={() => {
+                setHasGymMembership(false);
+                setHasPersonalTrainer(false);
+              }}
+            >
+              <MaterialCommunityIcons name="close-circle-outline" size={22} color={hasGymMembership === false ? theme.primary : theme.textSecondary} />
+              <Text style={[styles.optionText, { color: hasGymMembership === false ? theme.primary : theme.heading }]}>No, I don't have one</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
+        {/* STEP 2: Personal Trainer Decision (Shown if Gym Membership = Yes) */}
+        {hasGymMembership === true && (
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border, marginTop: 16 }]}>
+            <Text style={[styles.questionTitle, { color: theme.heading }]}>2. Does your membership include a personal Trainer/Coach?</Text>
+            <View style={styles.optionRow}>
+              <TouchableOpacity
+                style={[
+                  styles.optionBtn,
+                  { borderColor: theme.border },
+                  hasPersonalTrainer === true && { borderColor: theme.primary, backgroundColor: theme.primary + '1A' }
+                ]}
+                onPress={() => setHasPersonalTrainer(true)}
+              >
+                <MaterialCommunityIcons name="account-search-outline" size={22} color={hasPersonalTrainer === true ? theme.primary : theme.textSecondary} />
+                <Text style={[styles.optionText, { color: hasPersonalTrainer === true ? theme.primary : theme.heading }]}>Yes, search & connect Coach</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.optionBtn,
+                  { borderColor: theme.border },
+                  hasPersonalTrainer === false && { borderColor: theme.primary, backgroundColor: theme.primary + '1A' }
+                ]}
+                onPress={() => setHasPersonalTrainer(false)}
+              >
+                <MaterialCommunityIcons name="account-off-outline" size={22} color={hasPersonalTrainer === false ? theme.primary : theme.textSecondary} />
+                <Text style={[styles.optionText, { color: hasPersonalTrainer === false ? theme.primary : theme.heading }]}>No Coach Assigned</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {/* Action Button */}
         <TouchableOpacity
-          style={[styles.button, { backgroundColor: theme.primary }]}
-          onPress={handleCompleteOnboarding}
-          disabled={loading}
+          style={[
+            styles.button,
+            { backgroundColor: theme.primary },
+            hasGymMembership === null && { opacity: 0.5 }
+          ]}
+          onPress={() => handleCompleteOnboarding(hasPersonalTrainer === true)}
+          disabled={hasGymMembership === null || loading}
         >
           {loading ? (
             <ActivityIndicator color={theme.onPrimary} />
           ) : (
-            <Text style={[styles.buttonText, { color: theme.onPrimary }]}>Enter Dashboard</Text>
+            <Text style={[styles.buttonText, { color: theme.onPrimary }]}>
+              {hasPersonalTrainer === true ? 'Discover & Connect Coach' : 'Enter Dashboard'}
+            </Text>
           )}
         </TouchableOpacity>
       </ScrollView>
@@ -105,17 +162,17 @@ const OnboardingScreen = ({ navigation, route }) => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { padding: SIZES.padding, paddingTop: 60, flexGrow: 1, justifyContent: 'center' },
-  headerBox: { alignItems: 'center', marginBottom: 32 },
-  iconBox: { width: 80, height: 80, borderRadius: 28, borderWidth: 1, justifyContent: 'center', alignItems: 'center', marginBottom: 16 },
-  header: { fontSize: 28, fontWeight: 'bold' },
-  subHeader: { fontSize: 15, textAlign: 'center', marginTop: 8, lineHeight: 22 },
-  featureGrid: { gap: 16, marginBottom: 32 },
-  featureCard: { flexDirection: 'row', alignItems: 'center', padding: 16, borderRadius: 20, borderWidth: 1, gap: 16 },
-  featureInfo: { flex: 1 },
-  featureTitle: { fontSize: 16, fontWeight: 'bold' },
-  featureDesc: { fontSize: 13, marginTop: 4, lineHeight: 18 },
-  button: { height: 56, borderRadius: 14, justifyContent: 'center', alignItems: 'center' },
-  buttonText: { fontSize: 18, fontWeight: 'bold' },
+  headerBox: { alignItems: 'center', marginBottom: 28 },
+  iconBox: { width: 72, height: 72, borderRadius: 24, borderWidth: 1, justifyContent: 'center', alignItems: 'center', marginBottom: 16 },
+  header: { fontSize: 26, fontWeight: 'bold' },
+  subHeader: { fontSize: 14, textAlign: 'center', marginTop: 6, lineHeight: 20 },
+  card: { borderRadius: 20, padding: 18, borderWidth: 1 },
+  questionTitle: { fontSize: 15, fontWeight: 'bold', marginBottom: 14 },
+  optionRow: { gap: 12 },
+  optionBtn: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 14, borderWidth: 1, gap: 12 },
+  optionText: { fontSize: 14, fontWeight: 'bold' },
+  button: { height: 54, borderRadius: 14, justifyContent: 'center', alignItems: 'center', marginTop: 32 },
+  buttonText: { fontSize: 16, fontWeight: 'bold' },
 });
 
 export default OnboardingScreen;
