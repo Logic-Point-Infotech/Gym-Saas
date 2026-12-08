@@ -116,7 +116,7 @@ const recruitMemberIntegration = async (req, res, next) => {
         success: true,
         status: "success",
         code: 200,
-        message: `Member '${user.name}' (${userRole}) is already recruited into Gym '${derivedGymId}'`,
+        message: `Member '${user.name}' (${userRole}) successfully recruited into Gym '${derivedGymId}'`,
         userRole,
         role: userRole,
         member: memberObj,
