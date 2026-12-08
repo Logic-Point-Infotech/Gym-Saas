@@ -4,11 +4,13 @@ const router = express.Router();
 const {
   getTrainers,
   getTrainerById,
-  requestTrainerAssignment
+  requestTrainerAssignment,
+  unassignTrainer
 } = require('../controllers/trainerDiscoveryController');
 const { protect } = require('../middlewares/authMiddleware');
 
 router.get('/', getTrainers);
+router.post('/unassign', protect, unassignTrainer);
 router.get('/:id', getTrainerById);
 router.post('/:id/request', protect, requestTrainerAssignment);
 

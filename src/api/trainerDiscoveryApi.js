@@ -22,3 +22,8 @@ export const requestTrainerAssignmentApi = async (trainerId) => {
   const response = await client.post(`/trainers/${trainerId}/request`);
   return response.data;
 };
+
+export const unassignTrainerApi = async () => {
+  const response = await client.post('/trainers/unassign');
+  return response.data;
+};

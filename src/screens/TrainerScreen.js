@@ -7,7 +7,7 @@ import { SIZES } from '../constants/theme';
 import { AuthContext } from '../context/AuthContext';
 import { getProfile } from '../api/profileApi';
 import { getCurrentMembership } from '../api/membershipApi';
-import { getTrainersApi, requestTrainerAssignmentApi } from '../api/trainerDiscoveryApi';
+import { getTrainersApi, requestTrainerAssignmentApi, unassignTrainerApi } from '../api/trainerDiscoveryApi';
 import MembershipActivationCard from '../components/MembershipActivationCard';
 import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
 import client from '../api/client';
@@ -52,6 +52,8 @@ const TrainerScreen = ({ navigation }) => {
           const msgRes = await client.get(`/messages/conversation?user1=${clientId}&user2=${trainerData.trainer_id}`).catch(() => null);
           setMessages(msgRes?.data?.data || []);
         }
+      } else {
+        setAssignedTrainer(null);
       }
 
       // Fetch gym-scoped trainers for discovery if unassigned
@@ -117,6 +119,30 @@ const TrainerScreen = ({ navigation }) => {
     } catch (err) {
       setIsAssigning(false);
       Alert.alert('Assignment Error', err.response?.data?.message || err.message || 'Failed to assign trainer');
+    }
+  };
+
+  const confirmUnassignTrainer = () => {
+    if (!assignedTrainer) return;
+    Alert.alert(
+      'Disconnect Trainer',
+      `Are you sure you want to disconnect from ${assignedTrainer.trainer_name || 'your coach'}? You will be able to choose another trainer from your gym.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Disconnect', style: 'destructive', onPress: executeUnassignTrainer }
+      ]
+    );
+  };
+
+  const executeUnassignTrainer = async () => {
+    try {
+      setLoading(true);
+      await unassignTrainerApi();
+      Alert.alert('Trainer Disconnected', 'You have been disconnected from your coach. You can now select another trainer from your gym.');
+      fetchData();
+    } catch (err) {
+      Alert.alert('Error', err.response?.data?.message || err.message || 'Failed to disconnect trainer');
+      fetchData();
     }
   };
 
@@ -301,10 +327,13 @@ const TrainerScreen = ({ navigation }) => {
         <Text style={[styles.appTitle, { color: theme.heading }]}>Personal Coach</Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
+      >
         {assignedTrainer ? (
           <>
-            {/* Trainer Profile Card */}
+            {/* Trainer Profile Card with Disconnect / Change Coach Option */}
             <View style={[styles.profileCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <View style={styles.profileMain}>
                 <View style={styles.trainerImageWrapper}>
@@ -323,6 +352,14 @@ const TrainerScreen = ({ navigation }) => {
                   </Text>
                 </View>
               </View>
+
+              <TouchableOpacity
+                style={[styles.unassignBtn, { backgroundColor: theme.error + '1A', borderColor: theme.error }]}
+                onPress={confirmUnassignTrainer}
+              >
+                <MaterialCommunityIcons name="account-minus-outline" size={18} color={theme.error} />
+                <Text style={[styles.unassignBtnText, { color: theme.error }]}>Change / Disconnect Trainer</Text>
+              </TouchableOpacity>
             </View>
 
             {/* Live Chat Interface */}
@@ -431,6 +468,8 @@ const styles = StyleSheet.create({
   trainerName: { fontSize: 18, fontWeight: 'bold' },
   specialty: { fontSize: 12, marginTop: 2, fontWeight: 'bold' },
   trainerIdText: { fontSize: 11, marginTop: 4, fontWeight: 'bold' },
+  unassignBtn: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#303030' },
+  unassignBtnText: { fontSize: 13, fontWeight: 'bold' },
   chatCard: { borderRadius: 20, overflow: 'hidden', borderWidth: 1 },
   chatHeader: { padding: 12, paddingHorizontal: 16 },
   chatHeaderText: { fontSize: 11, fontWeight: 'bold', letterSpacing: 1 },

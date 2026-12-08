@@ -138,8 +138,59 @@ const requestTrainerAssignment = async (req, res, next) => {
   }
 };
 
+const unassignTrainer = async (req, res, next) => {
+  const userId = req.user ? req.user.id : null;
+  if (!userId) {
+    return res.status(401).json({ message: 'Unauthorized session' });
+  }
+
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    // 1. Deactivate active trainer allocations for this client
+    await connection.query(
+      'UPDATE trainer_allocations SET is_active = FALSE, unallocated_at = NOW() WHERE client_id = ? AND is_active = TRUE',
+      [userId]
+    );
+
+    // 2. Record audit log for Admin Dashboard
+    const [clientUser] = await connection.query('SELECT gym_id, member_id, name FROM users WHERE id = ?', [userId]);
+    const gymId = (clientUser && clientUser[0]?.gym_id) ? clientUser[0].gym_id : 'gym_unassigned';
+
+    const auditId = 'audit_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+    try {
+      await connection.query(
+        `INSERT INTO admin_audit_logs (id, admin_id, gym_id, action_type, target_user_id, details, created_at)
+         VALUES (?, ?, ?, 'UNASSIGN_TRAINER', ?, ?, NOW())`,
+        [
+          auditId,
+          userId,
+          gymId,
+          userId,
+          JSON.stringify({ member_id: clientUser[0]?.member_id, name: clientUser[0]?.name })
+        ]
+      );
+    } catch (auditErr) {}
+
+    await connection.commit();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Trainer unassigned successfully. You can now choose another trainer from your gym.'
+    });
+  } catch (err) {
+    await connection.rollback();
+    console.error(`[unassignTrainer Error] ${err.message}`);
+    return res.status(500).json({ message: 'Failed to unassign trainer' });
+  } finally {
+    connection.release();
+  }
+};
+
 module.exports = {
   getTrainers,
   getTrainerById,
-  requestTrainerAssignment
+  requestTrainerAssignment,
+  unassignTrainer
 };
