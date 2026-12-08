@@ -735,11 +735,279 @@ const rejectCashPaymentIntegration = async (req, res) => {
   }
 };
 
+// 7. ASSIGN TRAINER-CLIENT ALLOCATION (POST /api/integration/allocations/assign)
+const assignTrainerAllocationIntegration = async (req, res) => {
+  const derivedGymId = req.integration?.gym_id;
+  const trainerMemberId = (req.body?.trainerMemberId || req.body?.trainer_member_id || req.body?.trainerId || req.body?.trainer_id || '').toString().trim();
+  const clientMemberId = (req.body?.clientMemberId || req.body?.client_member_id || req.body?.clientId || req.body?.client_id || '').toString().trim();
+
+  if (!derivedGymId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Not authorized: Missing authenticated gym identity context'
+    });
+  }
+
+  if (!trainerMemberId || !clientMemberId) {
+    return res.status(400).json({
+      success: false,
+      message: 'Both trainerMemberId and clientMemberId are required for trainer allocation.'
+    });
+  }
+
+  const cleanTrainerMemberId = trainerMemberId.toUpperCase();
+  const cleanClientMemberId = clientMemberId.toUpperCase();
+
+  if (cleanTrainerMemberId === cleanClientMemberId) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid allocation: Trainer and Client cannot be the same account.'
+    });
+  }
+
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    // 1. Fetch Trainer User
+    const [trainers] = await connection.query(
+      `SELECT id, name, role, member_id, gym_id, status
+       FROM users
+       WHERE (UPPER(TRIM(member_id)) = ? OR id = ?) FOR UPDATE`,
+      [cleanTrainerMemberId, trainerMemberId]
+    );
+
+    if (!trainers || trainers.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({
+        success: false,
+        message: `Trainer with Member ID '${trainerMemberId}' not found.`
+      });
+    }
+
+    const trainerUser = trainers[0];
+
+    // 2. Fetch Client User
+    const [clients] = await connection.query(
+      `SELECT id, name, role, member_id, gym_id, status
+       FROM users
+       WHERE (UPPER(TRIM(member_id)) = ? OR id = ?) FOR UPDATE`,
+      [cleanClientMemberId, clientMemberId]
+    );
+
+    if (!clients || clients.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({
+        success: false,
+        message: `Client with Member ID '${clientMemberId}' not found.`
+      });
+    }
+
+    const clientUser = clients[0];
+
+    // 3. Verify Account Statuses & Roles
+    if ((trainerUser.status || '').toUpperCase() !== 'ACTIVE') {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: `Trainer account '${cleanTrainerMemberId}' is inactive.`
+      });
+    }
+
+    if ((clientUser.status || '').toUpperCase() !== 'ACTIVE') {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: `Client account '${cleanClientMemberId}' is inactive.`
+      });
+    }
+
+    if ((trainerUser.role || '').toUpperCase() !== 'TRAINER') {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: `Role Mismatch: Member ID '${cleanTrainerMemberId}' is a ${(trainerUser.role || '').toUpperCase()}, expected TRAINER.`
+      });
+    }
+
+    if ((clientUser.role || '').toUpperCase() !== 'CLIENT') {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: `Role Mismatch: Member ID '${cleanClientMemberId}' is a ${(clientUser.role || '').toUpperCase()}, expected CLIENT.`
+      });
+    }
+
+    // 4. Verify Both Users belong to Authenticated Gym
+    if (trainerUser.gym_id !== derivedGymId) {
+      await connection.rollback();
+      return res.status(403).json({
+        success: false,
+        message: `Unauthorized: Trainer '${cleanTrainerMemberId}' is not associated with this gym ('${derivedGymId}').`
+      });
+    }
+
+    if (clientUser.gym_id !== derivedGymId) {
+      await connection.rollback();
+      return res.status(403).json({
+        success: false,
+        message: `Unauthorized: Client '${cleanClientMemberId}' is not associated with this gym ('${derivedGymId}').`
+      });
+    }
+
+    // 5. Active Membership Requirement Check for Client in this Gym
+    const [activeMemberships] = await connection.query(
+      `SELECT id, status FROM memberships
+       WHERE client_id = ? AND UPPER(status) = 'ACTIVE' LIMIT 1`,
+      [clientUser.id]
+    );
+
+    if (!activeMemberships || activeMemberships.length === 0) {
+      await connection.rollback();
+      return res.status(422).json({
+        success: false,
+        message: `Client '${clientUser.member_id}' does not have an active membership in this gym. Membership activation required prior to trainer allocation.`
+      });
+    }
+
+    // 6. Deactivate any previous active trainer allocation for this client (preserving history)
+    await connection.query(
+      `UPDATE trainer_allocations
+       SET is_active = FALSE, unallocated_at = NOW()
+       WHERE client_id = ? AND is_active = TRUE`,
+      [clientUser.id]
+    ).catch(() => {});
+
+    // 7. Create new active trainer-client allocation record
+    const allocationId = 'ta_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+    await connection.query(
+      `INSERT INTO trainer_allocations (id, trainer_id, client_id, is_active, allocated_at)
+       VALUES (?, ?, ?, TRUE, NOW())`,
+      [allocationId, trainerUser.id, clientUser.id]
+    );
+
+    await connection.commit();
+
+    return res.status(201).json({
+      success: true,
+      message: `Trainer '${trainerUser.name}' assigned to Client '${clientUser.name}' successfully.`,
+      data: {
+        id: allocationId,
+        trainer_id: trainerUser.id,
+        trainer_name: trainerUser.name,
+        trainer_member_id: trainerUser.member_id,
+        client_id: clientUser.id,
+        client_name: clientUser.name,
+        client_member_id: clientUser.member_id,
+        gym_id: derivedGymId,
+        is_active: true,
+        allocated_at: new Date()
+      }
+    });
+  } catch (err) {
+    await connection.rollback();
+    console.error(`[assignTrainerAllocationIntegration Error] ${err.message}`);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to assign trainer-client allocation on database'
+    });
+  } finally {
+    connection.release();
+  }
+};
+
+// 8. UNASSIGN TRAINER-CLIENT ALLOCATION (POST /api/integration/allocations/unassign)
+const unassignTrainerAllocationIntegration = async (req, res) => {
+  const derivedGymId = req.integration?.gym_id;
+  const trainerMemberId = (req.body?.trainerMemberId || req.body?.trainer_member_id || req.body?.trainerId || req.body?.trainer_id || '').toString().trim();
+  const clientMemberId = (req.body?.clientMemberId || req.body?.client_member_id || req.body?.clientId || req.body?.client_id || '').toString().trim();
+
+  if (!derivedGymId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Not authorized: Missing authenticated gym identity context'
+    });
+  }
+
+  if (!trainerMemberId || !clientMemberId) {
+    return res.status(400).json({
+      success: false,
+      message: 'Both trainerMemberId and clientMemberId are required for unassignment.'
+    });
+  }
+
+  const cleanTrainerMemberId = trainerMemberId.toUpperCase();
+  const cleanClientMemberId = clientMemberId.toUpperCase();
+
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    // 1. Fetch Trainer User
+    const [trainers] = await connection.query(
+      `SELECT id, name, gym_id FROM users WHERE (UPPER(TRIM(member_id)) = ? OR id = ?) FOR UPDATE`,
+      [cleanTrainerMemberId, trainerMemberId]
+    );
+
+    // 2. Fetch Client User
+    const [clients] = await connection.query(
+      `SELECT id, name, gym_id FROM users WHERE (UPPER(TRIM(member_id)) = ? OR id = ?) FOR UPDATE`,
+      [cleanClientMemberId, clientMemberId]
+    );
+
+    if (!trainers || trainers.length === 0 || !clients || clients.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({
+        success: false,
+        message: 'Trainer or Client account not found.'
+      });
+    }
+
+    const trainerUser = trainers[0];
+    const clientUser = clients[0];
+
+    // 3. Verify Both Users belong to Authenticated Gym
+    if (trainerUser.gym_id !== derivedGymId || clientUser.gym_id !== derivedGymId) {
+      await connection.rollback();
+      return res.status(403).json({
+        success: false,
+        message: 'Unauthorized: Trainer and Client must both belong to the authenticated gym.'
+      });
+    }
+
+    // 4. Deactivate active allocation for that pair
+    await connection.query(
+      `UPDATE trainer_allocations
+       SET is_active = FALSE, unallocated_at = NOW()
+       WHERE trainer_id = ? AND client_id = ? AND is_active = TRUE`,
+      [trainerUser.id, clientUser.id]
+    );
+
+    await connection.commit();
+
+    return res.status(200).json({
+      success: true,
+      message: `Trainer '${trainerUser.name}' unassigned from Client '${clientUser.name}' successfully.`
+    });
+  } catch (err) {
+    await connection.rollback();
+    console.error(`[unassignTrainerAllocationIntegration Error] ${err.message}`);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to unassign trainer-client allocation on database'
+    });
+  } finally {
+    connection.release();
+  }
+};
+
 module.exports = {
   recruitMemberIntegration,
   disassociateMemberIntegration,
   getMemberProfileIntegration,
   getPendingPaymentRequestsIntegration,
   confirmCashPaymentIntegration,
-  rejectCashPaymentIntegration
+  rejectCashPaymentIntegration,
+  assignTrainerAllocationIntegration,
+  unassignTrainerAllocationIntegration
 };

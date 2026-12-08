@@ -7,7 +7,9 @@ const {
   getMemberProfileIntegration,
   getPendingPaymentRequestsIntegration,
   confirmCashPaymentIntegration,
-  rejectCashPaymentIntegration
+  rejectCashPaymentIntegration,
+  assignTrainerAllocationIntegration,
+  unassignTrainerAllocationIntegration
 } = require('../controllers/integrationController');
 const { registerGym } = require('../controllers/gymRegistrationController');
 const { verifyIntegrationApiKey } = require('../middlewares/integrationAuthMiddleware');
@@ -24,5 +26,9 @@ router.get('/members/:memberId', verifyIntegrationApiKey, getMemberProfileIntegr
 router.get('/payments/pending', verifyIntegrationApiKey, getPendingPaymentRequestsIntegration);
 router.post('/payments/confirm', verifyIntegrationApiKey, confirmCashPaymentIntegration);
 router.post('/payments/reject', verifyIntegrationApiKey, rejectCashPaymentIntegration);
+
+// Server-to-Server Trainer-Client Allocation Sync Endpoints (Protected by X-Integration-API-Key)
+router.post('/allocations/assign', verifyIntegrationApiKey, assignTrainerAllocationIntegration);
+router.post('/allocations/unassign', verifyIntegrationApiKey, unassignTrainerAllocationIntegration);
 
 module.exports = router;
