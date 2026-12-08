@@ -1,5 +1,6 @@
 // macromate-backend/controllers/membershipController.js
 const db = require('../config/db');
+const crypto = require('crypto');
 
 // Dynamic Membership Plans query from Database (scoped by gym_id if supplied)
 const getPlans = async (req, res, next) => {
@@ -128,8 +129,165 @@ const selectMembership = async (req, res, next) => {
   }
 };
 
+const createCashPaymentRequest = async (req, res) => {
+  const userId = req.user ? req.user.id : null;
+  if (!userId) {
+    return res.status(401).json({ success: false, message: 'Unauthorized session' });
+  }
+
+  const {
+    plan_id,
+    plan_name,
+    plan_tier,
+    duration_months,
+    includes_trainer,
+    trainer_id,
+    amount,
+    gym_id,
+    notes
+  } = req.body;
+
+  if (!plan_id || !plan_name || !amount) {
+    return res.status(400).json({
+      success: false,
+      message: 'Plan ID, plan name, and amount are required for cash payment request.'
+    });
+  }
+
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    // Fetch Client User Profile to obtain Name, Member ID, and Gym ID
+    const [users] = await connection.query(
+      'SELECT id, name, member_id, gym_id FROM users WHERE id = ?',
+      [userId]
+    );
+
+    if (!users || users.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({ success: false, message: 'Client profile not found in database.' });
+    }
+
+    const clientUser = users[0];
+    const targetGymId = gym_id || clientUser.gym_id;
+
+    if (!targetGymId) {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: 'Gym association required. Client must belong to a Gym to request cash payment.'
+      });
+    }
+
+    // Check for existing pending cash payment request to prevent duplicates
+    const [existingPending] = await connection.query(
+      `SELECT id, created_at FROM membership_payment_requests
+       WHERE client_id = ? AND payment_status = 'PENDING_ADMIN_CONFIRMATION'`,
+      [userId]
+    );
+
+    if (existingPending && existingPending.length > 0) {
+      await connection.rollback();
+      return res.status(409).json({
+        success: false,
+        message: 'Duplicate request: You already have a pending cash payment request awaiting gym admin verification.',
+        existingRequestId: existingPending[0].id
+      });
+    }
+
+    // Create Cash Payment Request Record
+    const requestId = 'mpr_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+    await connection.query(
+      `INSERT INTO membership_payment_requests (
+        id, client_id, client_name, member_id, gym_id,
+        plan_id, plan_name, plan_tier, duration_months,
+        includes_trainer, trainer_id, amount, payment_method,
+        payment_status, notes, created_at, updated_at
+      ) VALUES (
+        ?, ?, ?, ?, ?,
+        ?, ?, ?, ?,
+        ?, ?, ?, 'CASH',
+        'PENDING_ADMIN_CONFIRMATION', ?, NOW(), NOW()
+      )`,
+      [
+        requestId,
+        userId,
+        clientUser.name,
+        clientUser.member_id,
+        targetGymId,
+        plan_id,
+        plan_name,
+        plan_tier || 'Gold',
+        parseInt(duration_months) || 1,
+        includes_trainer === true || includes_trainer === 'true',
+        trainer_id || null,
+        parseFloat(amount),
+        notes || 'Cash payment requested from client mobile app'
+      ]
+    );
+
+    await connection.commit();
+
+    return res.status(201).json({
+      success: true,
+      message: 'Cash payment request submitted successfully! Please hand over cash to your gym admin for verification.',
+      paymentRequest: {
+        id: requestId,
+        client_name: clientUser.name,
+        member_id: clientUser.member_id,
+        gym_id: targetGymId,
+        plan_name,
+        amount: parseFloat(amount),
+        payment_method: 'CASH',
+        payment_status: 'PENDING_ADMIN_CONFIRMATION',
+        created_at: new Date()
+      }
+    });
+  } catch (err) {
+    await connection.rollback();
+    console.error(`[createCashPaymentRequest Error] ${err.message}`);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to submit cash payment request on database'
+    });
+  } finally {
+    connection.release();
+  }
+};
+
+const getPaymentStatus = async (req, res) => {
+  const userId = req.user ? req.user.id : null;
+  if (!userId) {
+    return res.status(401).json({ success: false, message: 'Unauthorized session' });
+  }
+
+  try {
+    const [requests] = await db.query(
+      `SELECT id, plan_name, plan_tier, amount, payment_method, payment_status, rejection_reason, created_at, verified_at
+       FROM membership_payment_requests
+       WHERE client_id = ?
+       ORDER BY created_at DESC LIMIT 5`,
+      [userId]
+    );
+
+    const latest = requests && requests.length > 0 ? requests[0] : null;
+
+    return res.json({
+      success: true,
+      latestPaymentRequest: latest,
+      history: requests || []
+    });
+  } catch (err) {
+    console.error(`[getPaymentStatus Error] ${err.message}`);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve payment status' });
+  }
+};
+
 module.exports = {
   getPlans,
   getCurrentMembership,
   selectMembership,
+  createCashPaymentRequest,
+  getPaymentStatus
 };

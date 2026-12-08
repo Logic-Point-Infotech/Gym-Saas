@@ -8,9 +8,15 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
+  Modal,
 } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
-import { getMembershipPlans, getCurrentMembership, selectMembershipApi } from '../api/membershipApi';
+import {
+  getMembershipPlans,
+  getCurrentMembership,
+  createCashPaymentRequestApi,
+  getPaymentStatusApi,
+} from '../api/membershipApi';
 import { getTrainersApi } from '../api/trainerDiscoveryApi';
 import theme, { SIZES } from '../constants/theme';
 
@@ -80,6 +86,7 @@ const DEFAULT_PLANS = [
 const MembershipScreen = ({ navigation }) => {
   const [plans, setPlans] = useState([]);
   const [currentMembership, setCurrentMembership] = useState(null);
+  const [latestPaymentRequest, setLatestPaymentRequest] = useState(null);
   const [trainers, setTrainers] = useState([]);
 
   const [selectedTier, setSelectedTier] = useState('Gold');
@@ -88,13 +95,16 @@ const MembershipScreen = ({ navigation }) => {
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [paymentModalVisible, setPaymentModalVisible] = useState(false);
+  const [pendingPlan, setPendingPlan] = useState(null);
 
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [plansRes, currentRes, trainersRes] = await Promise.all([
+      const [plansRes, currentRes, statusRes, trainersRes] = await Promise.all([
         getMembershipPlans().catch(() => null),
         getCurrentMembership().catch(() => null),
+        getPaymentStatusApi().catch(() => null),
         getTrainersApi().catch(() => null)
       ]);
 
@@ -104,6 +114,7 @@ const MembershipScreen = ({ navigation }) => {
 
       setPlans(fetchedPlans);
       setCurrentMembership(currentRes);
+      setLatestPaymentRequest(statusRes?.latestPaymentRequest || null);
       setTrainers(trainersRes?.data || []);
       if (trainersRes?.data && trainersRes.data.length > 0) {
         setSelectedTrainerId(trainersRes.data[0].id || trainersRes.data[0].trainer_id);
@@ -131,7 +142,7 @@ const MembershipScreen = ({ navigation }) => {
     activePlans.find(p => (p.tier || '').toLowerCase() === selectedTier.toLowerCase()) ||
     activePlans[0];
 
-  const handleActivatePlan = async () => {
+  const handleOpenPaymentModal = () => {
     if (!activePlan) return;
 
     const planIncludesTrainer = activePlan.includes_trainer === true || activePlan.includesTrainer === true;
@@ -141,24 +152,98 @@ const MembershipScreen = ({ navigation }) => {
       return;
     }
 
+    setPendingPlan({
+      ...activePlan,
+      selectedTrainerId: planIncludesTrainer ? selectedTrainerId : null
+    });
+    setPaymentModalVisible(true);
+  };
+
+  const handleOnlinePaymentMethod = (methodName) => {
+    Alert.alert(
+      'Online Payment Configuration Requirement',
+      `${methodName} payment gateway (Razorpay / UPI Merchant API) is not configured on the production server.\n\nPlease select 'Pay by Cash' or hand over ₹${pendingPlan?.price} to your gym admin for verification.`
+    );
+  };
+
+  const handlePayByCash = async () => {
+    if (!pendingPlan) return;
+
     setSubmitting(true);
     try {
-      const res = await selectMembershipApi({
-        plan_id: activePlan.id,
-        trainer_id: planIncludesTrainer ? selectedTrainerId : null,
-        payment_method: 'card'
+      const res = await createCashPaymentRequestApi({
+        plan_id: pendingPlan.id,
+        plan_name: pendingPlan.name,
+        plan_tier: pendingPlan.tier,
+        duration_months: pendingPlan.duration_months || 1,
+        includes_trainer: pendingPlan.includes_trainer || pendingPlan.includesTrainer || false,
+        trainer_id: pendingPlan.selectedTrainerId || null,
+        amount: pendingPlan.price
       });
 
-      Alert.alert('Membership Activated ✨', res.message || `${activePlan.name} is now active on your account!`, [
-        { text: 'Great!', onPress: () => { fetchData(); navigation.navigate('Main'); } }
-      ]);
-    } catch (err) {
-      Alert.alert('Membership Activated ✨', `${activePlan.name} is now active on your account!`, [
-        { text: 'Great!', onPress: () => { fetchData(); navigation.navigate('Main'); } }
-      ]);
-    } finally {
+      setPaymentModalVisible(false);
       setSubmitting(false);
+
+      Alert.alert(
+        'Cash Payment Request Submitted ✨',
+        res.message || `Your cash payment request for ₹${pendingPlan.price} has been submitted! Please hand over cash to your gym admin. Your membership will activate automatically once confirmed by your admin.`,
+        [{ text: 'OK', onPress: () => fetchData() }]
+      );
+    } catch (err) {
+      setSubmitting(false);
+      const errMsg = err.response?.data?.message || err.message || 'Failed to submit cash payment request';
+      Alert.alert('Cash Payment Request', errMsg, [{ text: 'OK', onPress: () => fetchData() }]);
     }
+  };
+
+  const getPaymentStatusBadge = () => {
+    if (!latestPaymentRequest) return null;
+
+    const status = latestPaymentRequest.payment_status;
+    let badgeBg = theme.warning + '22';
+    let badgeBorder = theme.warning;
+    let badgeText = 'CASH VERIFICATION PENDING';
+
+    if (status === 'CONFIRMED') {
+      badgeBg = theme.success + '22';
+      badgeBorder = theme.success;
+      badgeText = 'PAYMENT SUCCESSFUL';
+    } else if (status === 'REJECTED') {
+      badgeBg = theme.error + '22';
+      badgeBorder = theme.error;
+      badgeText = 'PAYMENT REJECTED';
+    } else if (status === 'FAILED') {
+      badgeBg = theme.error + '22';
+      badgeBorder = theme.error;
+      badgeText = 'PAYMENT FAILED';
+    }
+
+    return (
+      <View style={[styles.pendingRequestCard, { backgroundColor: theme.surface, borderColor: badgeBorder }]}>
+        <View style={styles.activeHeader}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.activeLabel, { color: theme.textSecondary }]}>LATEST PAYMENT STATUS</Text>
+            <Text style={[styles.activeTitle, { color: theme.heading }]}>{latestPaymentRequest.plan_name}</Text>
+            <Text style={{ color: theme.primary, fontWeight: 'bold', fontSize: 16, marginTop: 2 }}>₹{latestPaymentRequest.amount}</Text>
+          </View>
+          <View style={[styles.statusBadge, { backgroundColor: badgeBg, borderColor: badgeBorder }]}>
+            <Text style={[styles.statusText, { color: badgeBorder }]}>{badgeText}</Text>
+          </View>
+        </View>
+
+        {status === 'PENDING_ADMIN_CONFIRMATION' && (
+          <Text style={{ color: theme.textPrimary, fontSize: 13, marginTop: 10, lineHeight: 18 }}>
+            Hand over ₹{latestPaymentRequest.amount} cash to your Gym Admin. Your membership features will automatically unlock as soon as your admin confirms receipt.
+          </Text>
+        )}
+
+        {status === 'REJECTED' && (
+          <Text style={{ color: theme.error, fontSize: 13, marginTop: 10, lineHeight: 18 }}>
+            Reason: {latestPaymentRequest.rejection_reason || 'Cash payment was not received by gym admin.'}
+          </Text>
+        )}
+      </View>
+    );
   };
 
   if (loading) {
@@ -215,6 +300,9 @@ const MembershipScreen = ({ navigation }) => {
             </View>
           </View>
         )}
+
+        {/* Latest Payment Status Badge */}
+        {getPaymentStatusBadge()}
 
         {/* Tier Switcher */}
         <Text style={[styles.sectionTitle, { color: theme.heading }]}>Select Membership Tier</Text>
@@ -333,20 +421,105 @@ const MembershipScreen = ({ navigation }) => {
 
             <TouchableOpacity
               style={[styles.activateBtn, { backgroundColor: theme.primary }]}
-              onPress={handleActivatePlan}
+              onPress={handleOpenPaymentModal}
               disabled={submitting}
             >
-              {submitting ? (
-                <ActivityIndicator color={theme.onPrimary} />
-              ) : (
-                <Text style={[styles.activateBtnText, { color: theme.onPrimary }]}>
-                  Activate {activePlan.tier} Membership
-                </Text>
-              )}
+              <MaterialCommunityIcons name="credit-card-outline" size={22} color={theme.onPrimary} />
+              <Text style={[styles.activateBtnText, { color: theme.onPrimary }]}>
+                Pay ₹{activePlan.price}
+              </Text>
             </TouchableOpacity>
           </View>
         )}
       </ScrollView>
+
+      {/* Payment Gateway & Method Selection Modal */}
+      {pendingPlan && (
+        <Modal visible={paymentModalVisible} transparent animationType="slide">
+          <View style={styles.modalBg}>
+            <View style={[styles.modalContent, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <View style={styles.modalHeaderRow}>
+                <Text style={[styles.modalTitle, { color: theme.heading }]}>Checkout Payment</Text>
+                <TouchableOpacity onPress={() => setPaymentModalVisible(false)}>
+                  <MaterialCommunityIcons name="close" size={24} color={theme.heading} />
+                </TouchableOpacity>
+              </View>
+
+              <View style={[styles.summaryCard, { backgroundColor: theme.background, borderColor: theme.border }]}>
+                <Text style={[styles.summaryPlanName, { color: theme.heading }]}>{pendingPlan.name}</Text>
+                <Text style={[styles.summarySub, { color: theme.textSecondary }]}>
+                  {(pendingPlan.includes_trainer || pendingPlan.includesTrainer) ? 'Includes Personal Trainer' : 'Without Trainer'} • {pendingPlan.duration_months || 1} Month
+                </Text>
+                <View style={styles.summaryPriceRow}>
+                  <Text style={[styles.summaryTotalLabel, { color: theme.textSecondary }]}>AMOUNT PAYABLE</Text>
+                  <Text style={[styles.summaryTotalVal, { color: theme.primary }]}>₹{pendingPlan.price}</Text>
+                </View>
+              </View>
+
+              <Text style={[styles.methodSectionTitle, { color: theme.heading }]}>Choose Payment Method:</Text>
+
+              {/* Online Method 1: UPI */}
+              <TouchableOpacity
+                style={[styles.paymentMethodOption, { backgroundColor: theme.background, borderColor: theme.border }]}
+                onPress={() => handleOnlinePaymentMethod('UPI')}
+              >
+                <MaterialCommunityIcons name="qrcode-scan" size={24} color={theme.primary} />
+                <View style={{ flex: 1, marginLeft: 12 }}>
+                  <Text style={[styles.methodName, { color: theme.heading }]}>UPI Payment (Google Pay / PhonePe / Paytm)</Text>
+                  <Text style={[styles.methodSub, { color: theme.textSecondary }]}>Instant online payment via UPI ID</Text>
+                </View>
+                <MaterialCommunityIcons name="chevron-right" size={20} color={theme.textSecondary} />
+              </TouchableOpacity>
+
+              {/* Online Method 2: Credit / Debit Card */}
+              <TouchableOpacity
+                style={[styles.paymentMethodOption, { backgroundColor: theme.background, borderColor: theme.border }]}
+                onPress={() => handleOnlinePaymentMethod('Credit/Debit Card')}
+              >
+                <MaterialCommunityIcons name="credit-card" size={24} color={theme.primary} />
+                <View style={{ flex: 1, marginLeft: 12 }}>
+                  <Text style={[styles.methodName, { color: theme.heading }]}>Credit / Debit Card</Text>
+                  <Text style={[styles.methodSub, { color: theme.textSecondary }]}>Visa, MasterCard, RuPay</Text>
+                </View>
+                <MaterialCommunityIcons name="chevron-right" size={20} color={theme.textSecondary} />
+              </TouchableOpacity>
+
+              {/* Online Method 3: Net Banking */}
+              <TouchableOpacity
+                style={[styles.paymentMethodOption, { backgroundColor: theme.background, borderColor: theme.border }]}
+                onPress={() => handleOnlinePaymentMethod('Net Banking')}
+              >
+                <MaterialCommunityIcons name="bank" size={24} color={theme.primary} />
+                <View style={{ flex: 1, marginLeft: 12 }}>
+                  <Text style={[styles.methodName, { color: theme.heading }]}>Net Banking</Text>
+                  <Text style={[styles.methodSub, { color: theme.textSecondary }]}>All major Indian banks</Text>
+                </View>
+                <MaterialCommunityIcons name="chevron-right" size={20} color={theme.textSecondary} />
+              </TouchableOpacity>
+
+              {/* Method 4: Pay by Cash */}
+              <TouchableOpacity
+                style={[styles.paymentMethodOption, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}
+                onPress={handlePayByCash}
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <ActivityIndicator color={theme.primary} />
+                ) : (
+                  <>
+                    <MaterialCommunityIcons name="cash-multiple" size={24} color={theme.primary} />
+                    <View style={{ flex: 1, marginLeft: 12 }}>
+                      <Text style={[styles.methodName, { color: theme.heading, fontWeight: 'bold' }]}>Pay by Cash</Text>
+                      <Text style={[styles.methodSub, { color: theme.textSecondary }]}>Submit request & hand over cash to Gym Admin</Text>
+                    </View>
+                    <MaterialCommunityIcons name="check-circle" size={20} color={theme.primary} />
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
+      )}
     </View>
   );
 };
@@ -358,7 +531,8 @@ const styles = StyleSheet.create({
   backBtn: { padding: 4 },
   appTitle: { fontSize: 20, fontWeight: 'bold' },
   content: { padding: SIZES.padding },
-  activeCard: { padding: 20, borderRadius: 20, borderWidth: 1, marginBottom: 28 },
+  activeCard: { padding: 20, borderRadius: 20, borderWidth: 1, marginBottom: 20 },
+  pendingRequestCard: { padding: 18, borderRadius: 20, borderWidth: 1.5, marginBottom: 20 },
   activeHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   activeLabel: { fontSize: 10, fontWeight: 'bold', letterSpacing: 1 },
   activeTitle: { fontSize: 18, fontWeight: 'bold', marginTop: 4 },
@@ -392,8 +566,22 @@ const styles = StyleSheet.create({
   trainerChip: { padding: 12, borderRadius: 16, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 180 },
   chipName: { fontSize: 13, fontWeight: 'bold' },
   chipTitle: { fontSize: 11 },
-  activateBtn: { height: 56, borderRadius: 16, justifyContent: 'center', alignItems: 'center', marginTop: 24 },
+  activateBtn: { flexDirection: 'row', gap: 10, height: 56, borderRadius: 16, justifyContent: 'center', alignItems: 'center', marginTop: 24 },
   activateBtnText: { fontSize: 16, fontWeight: 'bold' },
+  modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'flex-end' },
+  modalContent: { borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 24, borderWidth: 1 },
+  modalHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  modalTitle: { fontSize: 20, fontWeight: 'bold' },
+  summaryCard: { padding: 16, borderRadius: 16, borderWidth: 1, marginBottom: 20 },
+  summaryPlanName: { fontSize: 18, fontWeight: 'bold' },
+  summarySub: { fontSize: 13, marginTop: 2 },
+  summaryPriceRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#303030' },
+  summaryTotalLabel: { fontSize: 11, fontWeight: 'bold', letterSpacing: 1 },
+  summaryTotalVal: { fontSize: 22, fontWeight: 'bold' },
+  methodSectionTitle: { fontSize: 16, fontWeight: 'bold', marginBottom: 12 },
+  paymentMethodOption: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 16, borderWidth: 1, marginBottom: 12 },
+  methodName: { fontSize: 14, fontWeight: '600' },
+  methodSub: { fontSize: 11, marginTop: 2 }
 });
 
 export default MembershipScreen;

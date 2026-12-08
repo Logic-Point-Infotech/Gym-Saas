@@ -4,7 +4,10 @@ const router = express.Router();
 const {
   recruitMemberIntegration,
   disassociateMemberIntegration,
-  getMemberProfileIntegration
+  getMemberProfileIntegration,
+  getPendingPaymentRequestsIntegration,
+  confirmCashPaymentIntegration,
+  rejectCashPaymentIntegration
 } = require('../controllers/integrationController');
 const { registerGym } = require('../controllers/gymRegistrationController');
 const { verifyIntegrationApiKey } = require('../middlewares/integrationAuthMiddleware');
@@ -16,5 +19,10 @@ router.post('/gyms/register', registerGym);
 router.post('/gym/recruit', verifyIntegrationApiKey, recruitMemberIntegration);
 router.post('/gym/disassociate', verifyIntegrationApiKey, disassociateMemberIntegration);
 router.get('/members/:memberId', verifyIntegrationApiKey, getMemberProfileIntegration);
+
+// Server-to-Server Admin Dashboard Cash Payment Verification Endpoints (Protected by X-Integration-API-Key)
+router.get('/payments/pending', verifyIntegrationApiKey, getPendingPaymentRequestsIntegration);
+router.post('/payments/confirm', verifyIntegrationApiKey, confirmCashPaymentIntegration);
+router.post('/payments/reject', verifyIntegrationApiKey, rejectCashPaymentIntegration);
 
 module.exports = router;

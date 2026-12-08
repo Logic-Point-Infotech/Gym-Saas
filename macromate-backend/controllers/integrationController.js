@@ -472,8 +472,274 @@ const getMemberProfileIntegration = async (req, res, next) => {
   }
 };
 
+// 4. GET PENDING CASH PAYMENT REQUESTS FOR GYM (GET /api/integration/payments/pending)
+const getPendingPaymentRequestsIntegration = async (req, res) => {
+  const derivedGymId = req.integration?.gym_id;
+
+  if (!derivedGymId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Not authorized: Missing authenticated gym identity context'
+    });
+  }
+
+  try {
+    const [requests] = await db.query(
+      `SELECT id, client_id, client_name, member_id, gym_id,
+              plan_id, plan_name, plan_tier, duration_months,
+              includes_trainer, trainer_id, amount, payment_method,
+              payment_status, notes, created_at
+       FROM membership_payment_requests
+       WHERE gym_id = ? AND payment_status = 'PENDING_ADMIN_CONFIRMATION'
+       ORDER BY created_at DESC`,
+      [derivedGymId]
+    );
+
+    return res.json({
+      success: true,
+      gym_id: derivedGymId,
+      count: requests ? requests.length : 0,
+      data: requests || []
+    });
+  } catch (err) {
+    console.error(`[getPendingPaymentRequestsIntegration Error] ${err.message}`);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to retrieve pending cash payment requests for gym'
+    });
+  }
+};
+
+// 5. CONFIRM CASH PAYMENT & ACTIVATE MEMBERSHIP (POST /api/integration/payments/confirm)
+const confirmCashPaymentIntegration = async (req, res) => {
+  const derivedGymId = req.integration?.gym_id;
+  const requestId = (req.body?.payment_request_id || req.body?.requestId || req.body?.id || '').toString().trim();
+
+  if (!derivedGymId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Not authorized: Missing authenticated gym identity context'
+    });
+  }
+
+  if (!requestId) {
+    return res.status(400).json({
+      success: false,
+      message: 'payment_request_id parameter is required'
+    });
+  }
+
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    // Fetch and lock payment request row
+    const [requests] = await connection.query(
+      `SELECT id, client_id, client_name, member_id, gym_id,
+              plan_id, plan_name, plan_tier, duration_months,
+              includes_trainer, trainer_id, amount, payment_status
+       FROM membership_payment_requests
+       WHERE id = ? FOR UPDATE`,
+      [requestId]
+    );
+
+    if (!requests || requests.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({
+        success: false,
+        message: `Payment request '${requestId}' not found.`
+      });
+    }
+
+    const payReq = requests[0];
+
+    // Enforce Tenant Gym Isolation
+    if (payReq.gym_id !== derivedGymId) {
+      await connection.rollback();
+      return res.status(403).json({
+        success: false,
+        message: `Unauthorized: Payment request '${requestId}' belongs to a different gym ('${payReq.gym_id}').`
+      });
+    }
+
+    // Idempotency: Verify request is still pending
+    if (payReq.payment_status === 'CONFIRMED') {
+      await connection.commit();
+      return res.status(200).json({
+        success: true,
+        message: 'Cash payment request is already confirmed and active.',
+        payment_request_id: requestId,
+        status: 'CONFIRMED'
+      });
+    }
+
+    if (payReq.payment_status !== 'PENDING_ADMIN_CONFIRMATION') {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: `Cannot confirm payment request in status '${payReq.payment_status}'.`
+      });
+    }
+
+    // 1. Mark Payment Request as CONFIRMED
+    await connection.query(
+      `UPDATE membership_payment_requests
+       SET payment_status = 'CONFIRMED',
+           verified_by_admin_id = ?,
+           verified_at = NOW(),
+           updated_at = NOW()
+       WHERE id = ?`,
+      [req.integration?.admin_id || 'admin_gym', requestId]
+    );
+
+    // 2. Activate Client Membership in memberships table
+    const startDate = new Date().toISOString().split('T')[0];
+    const endDateObj = new Date();
+    endDateObj.setMonth(endDateObj.getMonth() + (parseInt(payReq.duration_months) || 1));
+    const endDate = endDateObj.toISOString().split('T')[0];
+
+    const membershipId = 'mem_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+    await connection.query(
+      `INSERT INTO memberships (
+        id, client_id, gym_id, "planName", amount, start_date, end_date, status, created_at, updated_at
+      ) VALUES (
+        ?, ?, ?, ?, ?, ?, ?, 'active', NOW(), NOW()
+      )`,
+      [
+        membershipId,
+        payReq.client_id,
+        derivedGymId,
+        payReq.plan_name,
+        parseFloat(payReq.amount),
+        startDate,
+        endDate
+      ]
+    );
+
+    // 3. Allocate trainer if package includes trainer and trainer_id was specified
+    if (payReq.includes_trainer && payReq.trainer_id) {
+      const allocId = 'ta_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+      try {
+        await connection.query(
+          `INSERT INTO trainer_allocations (id, trainer_id, client_id, is_active)
+           VALUES (?, ?, ?, TRUE)
+           ON CONFLICT (id) DO UPDATE SET is_active = TRUE`,
+          [allocId, payReq.trainer_id, payReq.client_id]
+        );
+      } catch (allocErr) {
+        console.warn(`[Confirm Cash Payment Allocation Warning] ${allocErr.message}`);
+      }
+    }
+
+    await connection.commit();
+
+    return res.status(200).json({
+      success: true,
+      message: `Cash payment of ₹${payReq.amount} for '${payReq.client_name}' confirmed! Client membership '${payReq.plan_name}' is now active.`,
+      payment_request_id: requestId,
+      status: 'CONFIRMED',
+      membership_id: membershipId
+    });
+  } catch (err) {
+    await connection.rollback();
+    console.error(`[confirmCashPaymentIntegration Error] ${err.message}`);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to confirm cash payment on database'
+    });
+  } finally {
+    connection.release();
+  }
+};
+
+// 6. REJECT CASH PAYMENT (POST /api/integration/payments/reject)
+const rejectCashPaymentIntegration = async (req, res) => {
+  const derivedGymId = req.integration?.gym_id;
+  const requestId = (req.body?.payment_request_id || req.body?.requestId || req.body?.id || '').toString().trim();
+  const rejectionReason = (req.body?.rejection_reason || req.body?.reason || 'Cash payment not received').toString().trim();
+
+  if (!derivedGymId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Not authorized: Missing authenticated gym identity context'
+    });
+  }
+
+  if (!requestId) {
+    return res.status(400).json({
+      success: false,
+      message: 'payment_request_id parameter is required'
+    });
+  }
+
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    const [requests] = await connection.query(
+      `SELECT id, client_id, client_name, gym_id, payment_status
+       FROM membership_payment_requests
+       WHERE id = ? FOR UPDATE`,
+      [requestId]
+    );
+
+    if (!requests || requests.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({
+        success: false,
+        message: `Payment request '${requestId}' not found.`
+      });
+    }
+
+    const payReq = requests[0];
+
+    // Enforce Tenant Gym Isolation
+    if (payReq.gym_id !== derivedGymId) {
+      await connection.rollback();
+      return res.status(403).json({
+        success: false,
+        message: `Unauthorized: Payment request '${requestId}' belongs to a different gym ('${payReq.gym_id}').`
+      });
+    }
+
+    // Update status to REJECTED
+    await connection.query(
+      `UPDATE membership_payment_requests
+       SET payment_status = 'REJECTED',
+           rejection_reason = ?,
+           verified_by_admin_id = ?,
+           verified_at = NOW(),
+           updated_at = NOW()
+       WHERE id = ?`,
+      [rejectionReason, req.integration?.admin_id || 'admin_gym', requestId]
+    );
+
+    await connection.commit();
+
+    return res.status(200).json({
+      success: true,
+      message: `Cash payment request '${requestId}' for '${payReq.client_name}' rejected.`,
+      payment_request_id: requestId,
+      status: 'REJECTED',
+      rejection_reason: rejectionReason
+    });
+  } catch (err) {
+    await connection.rollback();
+    console.error(`[rejectCashPaymentIntegration Error] ${err.message}`);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to reject cash payment request'
+    });
+  } finally {
+    connection.release();
+  }
+};
+
 module.exports = {
   recruitMemberIntegration,
   disassociateMemberIntegration,
-  getMemberProfileIntegration
+  getMemberProfileIntegration,
+  getPendingPaymentRequestsIntegration,
+  confirmCashPaymentIntegration,
+  rejectCashPaymentIntegration
 };
