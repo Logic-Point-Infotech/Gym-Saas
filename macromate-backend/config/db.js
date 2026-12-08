@@ -5,21 +5,13 @@ const path = require('path');
 
 dotenv.config({ path: path.join(__dirname, '../.env') });
 
-const dbUrl = process.env.DATABASE_URL ? process.env.DATABASE_URL.trim() : '';
-
-// Fail fast synchronously on direct CLI process entry point if DATABASE_URL is missing
-if (!dbUrl && require.main === module) {
-  console.error('Fatal DB Startup Error: DATABASE_URL environment variable is missing.');
-  process.exit(1);
-}
-
 let poolInstance = null;
 
 function getPool() {
   if (!poolInstance) {
     const currentDbUrl = process.env.DATABASE_URL ? process.env.DATABASE_URL.trim() : '';
     if (!currentDbUrl) {
-      console.error('[DB Configuration Error] DATABASE_URL environment variable is missing on server.');
+      console.error('[DB Configuration Error] DATABASE_URL environment variable is missing on server environment settings.');
       throw new Error('[DB Configuration Error] DATABASE_URL environment variable is missing on server environment settings.');
     }
     poolInstance = new Pool({

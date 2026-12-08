@@ -98,6 +98,10 @@ app.use((err, req, res, next) => {
 module.exports = app;
 
 if (require.main === module) {
+  if (!process.env.DATABASE_URL || !process.env.DATABASE_URL.trim()) {
+    console.error('Fatal DB Startup Error: DATABASE_URL environment variable is missing.');
+    process.exit(1);
+  }
   const PORT = process.env.PORT || 5000;
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
