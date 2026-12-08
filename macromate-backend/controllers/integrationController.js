@@ -93,21 +93,26 @@ const recruitMemberIntegration = async (req, res, next) => {
     // Idempotency check: Already recruited in exact same gym
     if (user.gym_id === derivedGymId) {
       await connection.commit();
+      const memberObj = {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: userRole,
+        memberId: user.member_id,
+        member_id: user.member_id,
+        gymId: derivedGymId,
+        gym_id: derivedGymId,
+        phone: user.phone || '',
+        avatarUrl: user.avatar_url || ''
+      };
       return res.status(200).json({
         success: true,
         message: `Member '${user.name}' (${userRole}) is already recruited into Gym '${derivedGymId}'`,
         userRole,
         role: userRole,
-        member: {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          role: userRole,
-          memberId: user.member_id,
-          gymId: derivedGymId,
-          phone: user.phone || '',
-          avatarUrl: user.avatar_url || ''
-        }
+        member: memberObj,
+        user: memberObj,
+        client: memberObj
       });
     }
 
@@ -162,21 +167,27 @@ const recruitMemberIntegration = async (req, res, next) => {
 
     await connection.commit();
 
+    const memberObj = {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: userRole,
+      memberId: user.member_id,
+      member_id: user.member_id,
+      gymId: derivedGymId,
+      gym_id: derivedGymId,
+      phone: user.phone || '',
+      avatarUrl: user.avatar_url || ''
+    };
+
     return res.status(200).json({
       success: true,
       message: `Member '${user.name}' (${userRole}) successfully recruited into Gym '${derivedGymId}'`,
       userRole,
       role: userRole,
-      member: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: userRole,
-        memberId: user.member_id,
-        gymId: derivedGymId,
-        phone: user.phone || '',
-        avatarUrl: user.avatar_url || ''
-      }
+      member: memberObj,
+      user: memberObj,
+      client: memberObj
     });
   } catch (err) {
     await connection.rollback();
