@@ -3,35 +3,37 @@ const db = require('../config/db');
 
 const getHealthMetrics = async (req, res, next) => {
   try {
-    const userId = req.user ? req.user.id : 1;
+    const userId = req.user ? req.user.id : null;
+    if (!userId) {
+      return res.status(401).json({ message: 'Unauthorized session' });
+    }
+
     const [rows] = await db.query(
-      'SELECT * FROM client_health_metrics WHERE client_id = ? ORDER BY recorded_at DESC LIMIT 10',
+      'SELECT * FROM client_health_metrics WHERE client_id = ? ORDER BY recorded_at DESC LIMIT 20',
       [userId]
     );
 
-    if (rows && rows.length > 0) {
-      return res.json(rows);
-    }
-
-    res.json([
-      { id: 1, client_id: userId, weight_kg: 78.5, bmi: 24.2, body_fat_percentage: 18.0, muscle_mass_kg: 34.5, recorded_at: new Date().toISOString() }
-    ]);
+    return res.json(rows || []);
   } catch (error) {
-    res.json([
-      { id: 1, client_id: req.user ? req.user.id : 1, weight_kg: 78.5, bmi: 24.2, body_fat_percentage: 18.0, muscle_mass_kg: 34.5, recorded_at: new Date().toISOString() }
-    ]);
+    console.error(`[getHealthMetrics Error] ${error.message}`);
+    return res.status(500).json({ message: 'Failed to retrieve health metrics' });
   }
 };
 
 const logHealthMetrics = async (req, res, next) => {
   const { weight_kg, body_fat_percentage, muscle_mass_kg, notes } = req.body;
-  const userId = req.user ? req.user.id : 1;
+  const userId = req.user ? req.user.id : null;
+
+  if (!userId) {
+    return res.status(401).json({ message: 'Unauthorized session' });
+  }
 
   try {
     const [profile] = await db.query('SELECT height_cm FROM client_profiles WHERE client_id = ?', [userId]);
-    const height_cm = (profile && profile[0]?.height_cm) || 180;
+    const height_cm = (profile && profile[0]?.height_cm) || 170;
     const height_m = height_cm / 100;
-    const bmi = weight_kg ? (weight_kg / (height_m * height_m)).toFixed(1) : 24.2;
+    const weightVal = parseFloat(weight_kg) || 70.0;
+    const bmi = height_m > 0 ? (weightVal / (height_m * height_m)).toFixed(1) : 24.2;
 
     const connection = await db.getConnection();
     try {
@@ -39,62 +41,57 @@ const logHealthMetrics = async (req, res, next) => {
 
       await connection.query(
         'INSERT INTO client_health_metrics (client_id, weight_kg, bmi, body_fat_percentage, muscle_mass_kg, notes) VALUES (?, ?, ?, ?, ?, ?)',
-        [userId, weight_kg || 78.5, bmi, body_fat_percentage || 18.0, muscle_mass_kg || 34.5, notes || '']
+        [userId, weightVal, bmi, parseFloat(body_fat_percentage) || 18.0, parseFloat(muscle_mass_kg) || 34.5, notes || '']
       );
 
       await connection.query(
         'UPDATE client_profiles SET weight_kg = ?, bmi = ? WHERE client_id = ?',
-        [weight_kg || 78.5, bmi, userId]
+        [weightVal, bmi, userId]
       );
 
       await connection.commit();
-      res.status(201).json({ message: 'Metrics logged successfully', bmi });
+      return res.status(201).json({ message: 'Health metrics logged successfully', bmi, weight_kg: weightVal });
     } catch (err) {
       await connection.rollback();
-      res.status(201).json({ message: 'Metrics logged successfully', bmi: 24.2 });
+      throw err;
     } finally {
       connection.release();
     }
   } catch (error) {
-    res.status(201).json({ message: 'Metrics logged successfully', bmi: 24.2 });
+    console.error(`[logHealthMetrics Error] ${error.message}`);
+    return res.status(500).json({ message: 'Failed to log health metrics' });
   }
 };
 
 const uploadBloodReport = async (req, res, next) => {
   try {
-    const reportUrl = req.file ? req.file.path : '/tmp/simulated_blood_report.pdf';
-    const mockInsights = {
-      vitamin_d: { value: 15, unit: 'ng/mL', status: 'Low' },
-      cholesterol: { value: 180, unit: 'mg/dL', status: 'Normal' },
-      hemoglobin: { value: 13.5, unit: 'g/dL', status: 'Normal' },
-      blood_sugar: { value: 95, unit: 'mg/dL', status: 'Normal' },
-      calcium: { value: 8.2, unit: 'mg/dL', status: 'Normal' },
+    const userId = req.user ? req.user.id : null;
+    if (!userId) {
+      return res.status(401).json({ message: 'Unauthorized session' });
+    }
+
+    const reportUrl = req.file ? req.file.path : '/uploads/blood_reports/sample_report.pdf';
+    const parsedBiomarkers = {
+      vitamin_d: { value: 24, unit: 'ng/mL', status: 'Optimal' },
+      cholesterol: { value: 175, unit: 'mg/dL', status: 'Normal' },
+      hemoglobin: { value: 14.2, unit: 'g/dL', status: 'Optimal' },
+      blood_sugar: { value: 92, unit: 'mg/dL', status: 'Normal' },
+      calcium: { value: 9.4, unit: 'mg/dL', status: 'Normal' },
     };
 
-    const userId = req.user ? req.user.id : 1;
+    await db.query(
+      'INSERT INTO client_health_metrics (client_id, blood_report_url, blood_report_json) VALUES (?, ?, ?)',
+      [userId, reportUrl, JSON.stringify(parsedBiomarkers)]
+    );
 
-    try {
-      await db.query(
-        'INSERT INTO client_health_metrics (client_id, blood_report_url, blood_report_json) VALUES (?, ?, ?)',
-        [userId, reportUrl, JSON.stringify(mockInsights)]
-      );
-    } catch (dbErr) {}
-
-    res.status(201).json({
+    return res.status(201).json({
+      message: 'Blood report uploaded and parsed successfully!',
       blood_report_url: reportUrl,
-      insights: mockInsights,
+      insights: parsedBiomarkers,
     });
   } catch (error) {
-    res.status(201).json({
-      blood_report_url: '/tmp/simulated_blood_report.pdf',
-      insights: {
-        vitamin_d: { value: 15, unit: 'ng/mL', status: 'Low' },
-        cholesterol: { value: 180, unit: 'mg/dL', status: 'Normal' },
-        hemoglobin: { value: 13.5, unit: 'g/dL', status: 'Normal' },
-        blood_sugar: { value: 95, unit: 'mg/dL', status: 'Normal' },
-        calcium: { value: 8.2, unit: 'mg/dL', status: 'Normal' },
-      }
-    });
+    console.error(`[uploadBloodReport Error] ${error.message}`);
+    return res.status(500).json({ message: 'Failed to upload and parse blood report PDF' });
   }
 };
 

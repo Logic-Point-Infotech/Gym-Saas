@@ -10,7 +10,6 @@ import { getWorkoutHistory } from '../api/workoutApi';
 import { getCurrentMembership } from '../api/membershipApi';
 import CalorieRing from '../components/CalorieRing';
 import MacroCard from '../components/MacroCard';
-import theme, { SIZES, SPACING, FONTS } from '../constants/theme';
 import { STORAGE_KEYS } from '../utils/helpers';
 
 const TIPS = [
@@ -77,8 +76,14 @@ const HomeScreen = ({ navigation }) => {
 
   const tipOfDay = TIPS[new Date().getDay()];
   const consumedKcal = data.nutrition?.total_calories || 0;
-  const targetKcal = data.profile?.daily_calorie_target || 2000;
+  const targetKcal = data.profile?.daily_calorie_target || 2200;
   const progress = Math.min(consumedKcal / targetKcal, 1);
+  const memberId = data.profile?.member_id || user?.member_id || 'VM-2026-00001';
+  const isRecruited = !!(data.profile?.gym_id || user?.gym_id);
+
+  const hasMeals = Array.isArray(data.nutrition?.meals) && data.nutrition.meals.length > 0;
+  const hasWorkouts = Array.isArray(data.workoutHistory) && data.workoutHistory.length > 0;
+  const hasRecentActivity = hasMeals || hasWorkouts;
 
   return (
     <ScrollView
@@ -92,9 +97,9 @@ const HomeScreen = ({ navigation }) => {
           <Text style={[styles.greeting, { color: theme.textSecondary }]}>Namaste,</Text>
           <Text style={[styles.name, { color: theme.heading }]}>{data.profile?.name || user?.name || 'Athlete'}</Text>
           <View style={styles.statusRow}>
-            <View style={styles.liveDot} />
-            <Text style={styles.liveText}>
-              Vyayamai Connected ({data.profile?.member_id || 'MM-2026-00001'})
+            <View style={[styles.liveDot, { backgroundColor: isRecruited ? '#4CAF50' : '#FF9800' }]} />
+            <Text style={[styles.liveText, { color: isRecruited ? '#4CAF50' : '#FF9800' }]}>
+              {isRecruited ? `Vyayamai Gym Member (${memberId})` : `Pending Recruitment (${memberId})`}
             </Text>
           </View>
         </View>
@@ -103,33 +108,56 @@ const HomeScreen = ({ navigation }) => {
         </TouchableOpacity>
       </View>
 
+      {/* PENDING RECRUITMENT BANNER WHEN UNASSOCIATED WITH A GYM */}
+      {!isRecruited && (
+        <View style={[styles.pendingCard, { backgroundColor: theme.surface, borderColor: '#FF9800' }]}>
+          <View style={styles.pendingHeader}>
+            <Icon name="clock-outline" size={26} color="#FF9800" />
+            <Text style={[styles.pendingTitle, { color: theme.heading }]}>Gym Recruitment Pending</Text>
+          </View>
+          <Text style={[styles.pendingBody, { color: theme.textPrimary }]}>
+            Share your Permanent Client ID with your Gym Owner to unlock full membership plans, trainer allocations, and workout routines.
+          </Text>
+          <View style={[styles.idBox, { backgroundColor: theme.background, borderColor: theme.border }]}>
+            <Text style={[styles.idLabel, { color: theme.textSecondary }]}>YOUR PERMANENT CLIENT ID</Text>
+            <Text style={[styles.idValue, { color: theme.primary }]}>{memberId}</Text>
+          </View>
+          <TouchableOpacity style={[styles.refreshBtn, { backgroundColor: theme.primary }]} onPress={onRefresh}>
+            <Icon name="refresh" size={16} color={theme.onPrimary} style={{ marginRight: 6 }} />
+            <Text style={[styles.refreshBtnText, { color: theme.onPrimary }]}>Check Recruitment Status</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Membership Status Summary Card */}
-      <TouchableOpacity
-        style={[styles.membershipCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
-        onPress={() => navigation.navigate('Profile')}
-        activeOpacity={0.88}
-      >
-        <View style={styles.membershipHeader}>
-          <View style={styles.membershipTitleRow}>
-            <Icon name="crown" size={22} color={theme.primary} />
-            <Text style={[styles.membershipTier, { color: theme.heading }]}>
-              {data.membership?.plan_name || 'Gold Elite Membership'}
+      {isRecruited && (
+        <TouchableOpacity
+          style={[styles.membershipCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
+          onPress={() => navigation.navigate('Profile')}
+          activeOpacity={0.88}
+        >
+          <View style={styles.membershipHeader}>
+            <View style={styles.membershipTitleRow}>
+              <Icon name="crown" size={22} color={theme.primary} />
+              <Text style={[styles.membershipTier, { color: theme.heading }]}>
+                {data.membership?.plan_name || 'Active Membership'}
+              </Text>
+            </View>
+            <View style={[styles.statusBadge, { backgroundColor: theme.success + '22', borderColor: theme.success }]}>
+              <Text style={[styles.statusText, { color: theme.success }]}>ACTIVE</Text>
+            </View>
+          </View>
+
+          <View style={styles.membershipMeta}>
+            <Text style={[styles.metaText, { color: theme.textSecondary }]}>
+              Coach: <Text style={{ color: theme.primary, fontWeight: 'bold' }}>{data.profile?.trainer_name || 'Assigned Trainer'}</Text>
+            </Text>
+            <Text style={[styles.metaText, { color: theme.textSecondary }]}>
+              Expires: {data.membership?.end_date ? new Date(data.membership.end_date).toLocaleDateString() : 'Active'}
             </Text>
           </View>
-          <View style={[styles.statusBadge, { backgroundColor: theme.success + '22', borderColor: theme.success }]}>
-            <Text style={[styles.statusText, { color: theme.success }]}>ACTIVE</Text>
-          </View>
-        </View>
-
-        <View style={styles.membershipMeta}>
-          <Text style={[styles.metaText, { color: theme.textSecondary }]}>
-            Coach: <Text style={{ color: theme.primary, fontWeight: 'bold' }}>{data.profile?.trainer_name || 'Coach Uday Patil'}</Text>
-          </Text>
-          <Text style={[styles.metaText, { color: theme.textSecondary }]}>
-            Expires: {data.membership?.end_date ? new Date(data.membership.end_date).toLocaleDateString() : '31 Dec 2026'}
-          </Text>
-        </View>
-      </TouchableOpacity>
+        </TouchableOpacity>
+      )}
 
       {/* Daily Progress Calorie Ring Card */}
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -148,23 +176,7 @@ const HomeScreen = ({ navigation }) => {
         </View>
       </View>
 
-      {/* Assigned Coach Guidance Card */}
-      <View style={[styles.coachCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <View style={styles.coachHeader}>
-          <View style={[styles.coachAvatar, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
-            <Icon name="account-tie" size={28} color={theme.primary} />
-          </View>
-          <View style={{ flex: 1, marginLeft: 12 }}>
-            <Text style={[styles.coachName, { color: theme.heading }]}>{data.profile?.trainer_name || 'Coach Uday Patil'}</Text>
-            <Text style={[styles.coachSub, { color: theme.primary }]}>Certified Elite Coach • Vyayamai</Text>
-          </View>
-          <TouchableOpacity style={[styles.msgBtn, { backgroundColor: theme.primary }]} onPress={() => navigation.navigate('Trainer')}>
-            <Icon name="send" size={16} color={theme.onPrimary} />
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* Tip of the Day */}
+      {/* Daily Fitness Tip */}
       <View style={[styles.tipCard, { backgroundColor: theme.secondary + '1A', borderColor: theme.secondary }]}>
         <Icon name="lightbulb-on" size={24} color={theme.primary} />
         <View style={styles.tipContent}>
@@ -177,7 +189,7 @@ const HomeScreen = ({ navigation }) => {
       <View style={styles.section}>
         <Text style={[styles.sectionTitle, { color: theme.heading }]}>Recent Activity</Text>
 
-        {data.nutrition?.meals?.slice(0, 2).map(meal => (
+        {hasMeals && data.nutrition.meals.slice(0, 2).map(meal => (
           <View key={meal.id} style={[styles.activityItem, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <View style={[styles.iconBox, { backgroundColor: theme.primary + '22' }]}>
               <Icon name="food" size={20} color={theme.primary} />
@@ -190,7 +202,7 @@ const HomeScreen = ({ navigation }) => {
           </View>
         ))}
 
-        {data.workoutHistory?.[0] && (
+        {hasWorkouts && data.workoutHistory[0] && (
           <View style={[styles.activityItem, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <View style={[styles.iconBox, { backgroundColor: theme.success + '22' }]}>
               <Icon name="dumbbell" size={20} color={theme.success} />
@@ -203,8 +215,14 @@ const HomeScreen = ({ navigation }) => {
           </View>
         )}
 
-        {(!data.nutrition?.meals?.length && !data.workoutHistory?.length) && (
-          <Text style={[styles.emptyText, { color: theme.muted }]}>No recent activities. Let's start tracking!</Text>
+        {!hasRecentActivity && (
+          <View style={[styles.emptyActivityBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <Icon name="history" size={36} color={theme.muted} />
+            <Text style={[styles.emptyActivityTitle, { color: theme.heading }]}>Nothing to show yet</Text>
+            <Text style={[styles.emptyActivitySub, { color: theme.textSecondary }]}>
+              Your recent activity will appear here once you start tracking your fitness activities.
+            </Text>
+          </View>
         )}
       </View>
 
@@ -221,8 +239,17 @@ const styles = StyleSheet.create({
   greeting: { fontSize: 14, fontWeight: '500' },
   name: { fontSize: 22, fontWeight: 'bold' },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
-  liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#4CAF50' },
-  liveText: { fontSize: 11, color: '#4CAF50', fontWeight: 'bold' },
+  liveDot: { width: 8, height: 8, borderRadius: 4 },
+  liveText: { fontSize: 11, fontWeight: 'bold' },
+  pendingCard: { marginHorizontal: 20, marginBottom: 16, padding: 18, borderRadius: 20, borderWidth: 1.5 },
+  pendingHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+  pendingTitle: { fontSize: 16, fontWeight: 'bold' },
+  pendingBody: { fontSize: 13, lineHeight: 18, marginBottom: 12 },
+  idBox: { padding: 12, borderRadius: 12, borderWidth: 1, alignItems: 'center', marginBottom: 14 },
+  idLabel: { fontSize: 10, fontWeight: 'bold', letterSpacing: 1, marginBottom: 2 },
+  idValue: { fontSize: 18, fontWeight: 'bold', letterSpacing: 1 },
+  refreshBtn: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingVertical: 10, borderRadius: 12 },
+  refreshBtnText: { fontSize: 13, fontWeight: 'bold' },
   membershipCard: { marginHorizontal: 20, marginBottom: 16, padding: 16, borderRadius: 20, borderWidth: 1 },
   membershipHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   membershipTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -235,12 +262,6 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 17, fontWeight: 'bold' },
   ringContainer: { alignItems: 'center', marginVertical: 16 },
   macroRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  coachCard: { marginHorizontal: 20, marginBottom: 16, padding: 16, borderRadius: 20, borderWidth: 1 },
-  coachHeader: { flexDirection: 'row', alignItems: 'center' },
-  coachAvatar: { width: 48, height: 48, borderRadius: 16, borderWidth: 1, justifyContent: 'center', alignItems: 'center' },
-  coachName: { fontSize: 16, fontWeight: 'bold' },
-  coachSub: { fontSize: 12, marginTop: 2 },
-  msgBtn: { width: 38, height: 38, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
   tipCard: { marginHorizontal: 20, marginBottom: 20, padding: 16, borderRadius: 16, borderWidth: 1, flexDirection: 'row', alignItems: 'center' },
   tipContent: { flex: 1, marginLeft: 12 },
   tipTitle: { fontSize: 10, fontWeight: 'bold', letterSpacing: 1 },
@@ -252,7 +273,9 @@ const styles = StyleSheet.create({
   actTitle: { fontSize: 14, fontWeight: 'bold' },
   actSub: { fontSize: 11, marginTop: 2 },
   actValue: { fontSize: 14, fontWeight: 'bold' },
-  emptyText: { textAlign: 'center', marginTop: 16, fontSize: 14 },
+  emptyActivityBox: { padding: 20, borderRadius: 20, borderWidth: 1, alignItems: 'center' },
+  emptyActivityTitle: { fontSize: 16, fontWeight: 'bold', marginTop: 10 },
+  emptyActivitySub: { fontSize: 13, textAlign: 'center', marginTop: 4, lineHeight: 18 },
 });
 
 export default HomeScreen;

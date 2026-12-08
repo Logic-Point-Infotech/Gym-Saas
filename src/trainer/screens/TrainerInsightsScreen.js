@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useContext } from 'react';
 import {
   View, Text, ScrollView, StyleSheet,
   ActivityIndicator, RefreshControl,
@@ -8,9 +8,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../theme/colors';
 import { healthApi } from '../services/api';
 import { Toast } from '../components/UIKit';
+import { AuthContext } from '../../context/AuthContext';
 
 export default function TrainerInsightsScreen() {
   const insets = useSafeAreaInsets();
+  const { user } = useContext(AuthContext);
+  const isRecruited = !!user?.gym_id;
+
   const [healthRecords, setHealthRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -18,10 +22,15 @@ export default function TrainerInsightsScreen() {
   const showToast = (message, type = 'success') => setToast({ visible: true, message, type });
 
   const fetchInsights = useCallback(async () => {
+    if (!isRecruited) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     setLoading(true);
     try {
-      const res = await healthApi.getAll();
-      setHealthRecords(res.data || []);
+      const res = await healthApi.getAll().catch(() => null);
+      setHealthRecords(res?.data || []);
     } catch (e) {
       console.warn('[Insights Fetch Error]', e.message);
       setHealthRecords([]);
@@ -29,7 +38,7 @@ export default function TrainerInsightsScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [isRecruited]);
 
   useEffect(() => {
     fetchInsights();
@@ -53,7 +62,17 @@ export default function TrainerInsightsScreen() {
           <Text style={styles.pageSubtitle}>Real-time analysis from athlete health reports</Text>
         </View>
 
-        {loading ? (
+        {!isRecruited ? (
+          <View style={styles.center}>
+            <View style={[styles.lockIconBox, { backgroundColor: colors.accent + '1A', borderColor: colors.accent }]}>
+              <Ionicons name="analytics-outline" size={44} color={colors.accent} />
+            </View>
+            <Text style={styles.lockedTitle}>Join a gym to access your trainer insights.</Text>
+            <Text style={styles.lockedSub}>
+              Real-time AI biometrics, blood report extraction, and health trends from your assigned athletes will activate once you are recruited into a gym.
+            </Text>
+          </View>
+        ) : loading ? (
           <ActivityIndicator color={colors.accent} style={{ paddingVertical: 40 }} />
         ) : healthRecords.length > 0 ? (
           <View style={{ gap: 12 }}>
@@ -88,6 +107,10 @@ const styles = StyleSheet.create({
   pageHeader: { marginTop: 14, marginBottom: 18 },
   pageTitle: { fontSize: 24, fontWeight: 'bold', color: colors.heading },
   pageSubtitle: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
+  center: { alignItems: 'center', justifyContent: 'center', paddingVertical: 60, paddingHorizontal: 20 },
+  lockIconBox: { width: 72, height: 72, borderRadius: 36, borderWidth: 1, justifyContent: 'center', alignItems: 'center', marginBottom: 14 },
+  lockedTitle: { fontSize: 18, fontWeight: 'bold', color: colors.heading, textAlign: 'center', marginBottom: 6 },
+  lockedSub: { fontSize: 13, color: colors.textSecondary, textAlign: 'center', lineHeight: 18, paddingHorizontal: 10 },
   card: { backgroundColor: colors.surface, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: colors.border },
   cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
   cardTitle: { fontSize: 16, fontWeight: 'bold', color: colors.heading },

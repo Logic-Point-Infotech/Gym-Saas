@@ -1,28 +1,20 @@
 // macromate-backend/config/db.js
 const { Pool } = require('pg');
 const dotenv = require('dotenv');
+const path = require('path');
 
-dotenv.config();
+dotenv.config({ path: path.join(__dirname, '../.env') });
 
-let poolConfig;
-
-if (process.env.DATABASE_URL) {
-  poolConfig = {
-    connectionString: process.env.DATABASE_URL,
-    ssl: { rejectUnauthorized: false },
-    connectionTimeoutMillis: 5000,
-  };
-} else {
-  poolConfig = {
-    host: process.env.DB_HOST || 'aws-0-ap-south-1.pooler.supabase.com',
-    port: process.env.DB_PORT ? parseInt(process.env.DB_PORT) : 6543,
-    user: process.env.DB_USER || 'postgres.mdlpeualjuqgltlcsyey',
-    password: process.env.DB_PASSWORD || 'Vyaym@1june2026',
-    database: process.env.DB_NAME || 'postgres',
-    ssl: { rejectUnauthorized: false },
-    connectionTimeoutMillis: 5000,
-  };
+if (!process.env.DATABASE_URL || !process.env.DATABASE_URL.trim()) {
+  console.error('Fatal DB Startup Error: DATABASE_URL environment variable is missing.');
+  throw new Error('Fatal DB Startup Error: DATABASE_URL environment variable is missing.');
 }
+
+const poolConfig = {
+  connectionString: process.env.DATABASE_URL.trim(),
+  ssl: { rejectUnauthorized: false },
+  connectionTimeoutMillis: 10000,
+};
 
 const pool = new Pool(poolConfig);
 
@@ -36,7 +28,7 @@ function convertPlaceholders(sql) {
   return sql.replace(/\?/g, () => `$${paramIndex++}`);
 }
 
-// Global query wrapper maintaining MySQL-compatible [rows] return structure
+// Global query wrapper maintaining [rows, result] structure
 const query = async (sql, params = []) => {
   let pgSql = convertPlaceholders(sql);
 
@@ -49,17 +41,15 @@ const query = async (sql, params = []) => {
     const result = await pool.query(pgSql, params);
     const rows = result.rows || [];
 
-    // Emulate mysql2 insertId behavior
+    // Emulate insertId behavior for INSERT queries
     if (rows.length > 0 && rows[0].id !== undefined) {
       rows.insertId = rows[0].id;
     }
 
     return [rows, result];
   } catch (err) {
-    console.warn(`[DB Query Warning] ${err.message}. Returning fallback empty result.`);
-    const emptyRows = [];
-    emptyRows.insertId = Date.now();
-    return [emptyRows, { rows: [] }];
+    console.error(`[DB Query Error] ${err.message} (SQL: ${pgSql})`);
+    throw err;
   }
 };
 
@@ -89,19 +79,8 @@ const getConnection = async () => {
       release: () => client.release(),
     };
   } catch (err) {
-    console.warn(`[DB Connection Warning] ${err.message}. Using safe fallback transaction wrapper.`);
-    const mockQuery = async () => {
-      const rows = [];
-      rows.insertId = Date.now();
-      return [rows, { rows: [] }];
-    };
-    return {
-      query: mockQuery,
-      beginTransaction: async () => {},
-      commit: async () => {},
-      rollback: async () => {},
-      release: () => {},
-    };
+    console.error(`[DB Connection Error] ${err.message}`);
+    throw err;
   }
 };
 

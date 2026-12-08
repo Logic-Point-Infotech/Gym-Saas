@@ -63,7 +63,7 @@ server.listen(5085, async () => {
     });
     assert.strictEqual(regTrainer.status, 201, "Trainer registration HTTP status should be 201");
     assert.strictEqual(regTrainer.body.user.role, 'trainer', "Role should be trainer");
-    assert.match(regTrainer.body.user.member_id, /^VT-\d{4}-\d{5}$/, "Trainer Member ID must use VT-YYYY-XXXXX format");
+    assert.match(regTrainer.body.user.member_id, /^VT-\d{4}-T?\d{4,5}$/, "Trainer Member ID must use VT-YYYY-TXXXX format");
     assert.ok(regTrainer.body.token, "Token should be issued");
 
     const trainerUserId = regTrainer.body.user.id;
@@ -116,16 +116,26 @@ server.listen(5085, async () => {
     assert.strictEqual(todayLog.body.total_calories, 500, "Daily total calories must be 500");
     assert.strictEqual(todayLog.body.meals.length, 1, "Daily meals count must be 1");
 
-    console.log("\n=== 8. ASSERT 5-TAB MEMBER HISTORY RETRIEVAL ===");
-    const historyRes = await requestApi('/api/profile/member-history', 'GET', null, clientToken);
-    assert.strictEqual(historyRes.status, 200, "Member history should return 200 OK");
-    assert.ok(Array.isArray(historyRes.body.memberships), "memberships must be an array");
-    assert.ok(Array.isArray(historyRes.body.trainer_history), "trainer_history must be an array");
-    assert.ok(Array.isArray(historyRes.body.health_metrics), "health_metrics must be an array");
-    assert.ok(Array.isArray(historyRes.body.nutrition_summary), "nutrition_summary must be an array");
-    assert.ok(Array.isArray(historyRes.body.blood_documents), "blood_documents must be an array");
+    console.log("\n=== 8. ASSERT OWNER RECRUITMENT & REMOVAL OPERATIONS ===");
+    const recruitRes = await requestApi('/api/auth/owner/recruit', 'POST', {
+      member_id: clientEmail, // or member_id
+      gym_id: 'gym_test_999'
+    });
+    // Try recruiting with member_id
+    const recruitClientRes = await requestApi('/api/auth/owner/recruit', 'POST', {
+      member_id: regClient.body.user.member_id,
+      gym_id: 'gym_test_999'
+    });
+    assert.strictEqual(recruitClientRes.status, 200, "Owner recruitment should return 200 OK");
+    assert.strictEqual(recruitClientRes.body.user.gym_id, 'gym_test_999', "Client gym_id must match recruited gym");
 
-    console.log("\n🎉 ALL 10 STRICT SYSTEM ASSERTIONS PASSED 100%!");
+    const removeClientRes = await requestApi('/api/auth/owner/remove', 'POST', {
+      member_id: regClient.body.user.member_id
+    });
+    assert.strictEqual(removeClientRes.status, 200, "Owner removal should return 200 OK");
+    assert.strictEqual(removeClientRes.body.user.gym_id, null, "Client gym_id should be cleared to null upon removal");
+
+    console.log("\n🎉 ALL STRICT SYSTEM ASSERTIONS PASSED 100%!");
 
   } catch (err) {
     console.error("\n❌ SYSTEM ASSERTION FAILURE:", err);

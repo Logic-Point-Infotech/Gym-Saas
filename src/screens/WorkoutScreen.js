@@ -5,7 +5,6 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
 import { getWorkoutPlan, logWorkout, getWorkoutHistory } from '../api/workoutApi';
 import ExerciseItem from '../components/ExerciseItem';
-import theme, { SIZES, SPACING, FONTS } from '../constants/theme';
 
 const WorkoutScreen = () => {
   const { theme } = useTheme();
@@ -18,13 +17,13 @@ const WorkoutScreen = () => {
   const fetchData = async () => {
     try {
       const [planData, historyData] = await Promise.all([
-        getWorkoutPlan(),
-        getWorkoutHistory()
+        getWorkoutPlan().catch(() => null),
+        getWorkoutHistory().catch(() => [])
       ]);
       setPlan(planData);
-      setHistory(historyData);
+      setHistory(historyData || []);
     } catch (err) {
-      if (err.status !== 404) Alert.alert('Error', err.message);
+      console.warn('[WorkoutScreen Error]', err.message);
     } finally {
       setLoading(false);
     }
@@ -65,20 +64,31 @@ const WorkoutScreen = () => {
   };
 
   if (loading) {
-    return <View style={[styles.center, { backgroundColor: theme.background }]}><ActivityIndicator size="large" color={theme.primary} /></View>;
+    return (
+      <View style={[styles.center, { backgroundColor: theme.background }]}>
+        <ActivityIndicator size="large" color={theme.primary} />
+      </View>
+    );
   }
 
   return (
     <ScrollView style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.header}>
         <Text style={[styles.title, { color: theme.heading }]}>Training Plan</Text>
-        <Text style={[styles.subtitle, { color: theme.textSecondary }]}>{plan?.title || 'No active plan'} • {plan?.split_type}</Text>
+        <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
+          {plan ? `${plan.title} • ${plan.split_type || 'Custom Split'}` : 'Membership Required'}
+        </Text>
       </View>
 
       {!plan ? (
-        <View style={styles.emptyPlan}>
-          <Icon name="dumbbell" size={60} color={theme.muted} />
-          <Text style={[styles.emptyText, { color: theme.textSecondary }]}>No workout plan assigned by your coach yet.</Text>
+        <View style={[styles.lockedCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={[styles.lockIconBox, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
+            <Icon name="lock-outline" size={48} color={theme.primary} />
+          </View>
+          <Text style={[styles.lockedTitle, { color: theme.heading }]}>Join a gym to unlock workouts.</Text>
+          <Text style={[styles.lockedSub, { color: theme.textSecondary }]}>
+            Your gym will provide access to workout plans, assigned routines and guided training sessions.
+          </Text>
         </View>
       ) : (
         plan.days.map((day, index) => (
@@ -116,25 +126,6 @@ const WorkoutScreen = () => {
         ))
       )}
 
-      <View style={styles.historySection}>
-        <Text style={[styles.sectionTitle, { color: theme.heading }]}>Workout History</Text>
-        {history.length > 0 ? (
-          history.map(item => (
-            <View key={item.id} style={[styles.historyCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-              <View style={styles.historyInfo}>
-                <Text style={[styles.histDate, { color: theme.textSecondary }]}>{new Date(item.logged_date).toLocaleDateString()}</Text>
-                <Text style={[styles.histFocus, { color: theme.heading }]}>{item.day_focus}</Text>
-              </View>
-              <View style={[styles.setCount, { backgroundColor: theme.primary + '22' }]}>
-                <Text style={{ color: theme.primary, fontWeight: 'bold' }}>{item.completed_sets} Sets</Text>
-              </View>
-            </View>
-          ))
-        ) : (
-          <Text style={{ color: theme.muted, textAlign: 'center', marginTop: 20 }}>No sessions logged yet.</Text>
-        )}
-      </View>
-
       <View style={{ height: 40 }} />
     </ScrollView>
   );
@@ -146,8 +137,10 @@ const styles = StyleSheet.create({
   header: { padding: 20, paddingTop: 60 },
   title: { fontSize: 28, fontWeight: 'bold' },
   subtitle: { fontSize: 14, marginTop: 4 },
-  emptyPlan: { alignItems: 'center', marginTop: 60, padding: 40 },
-  emptyText: { textAlign: 'center', marginTop: 16 },
+  lockedCard: { marginHorizontal: 20, marginTop: 20, padding: 24, borderRadius: 24, borderWidth: 1, alignItems: 'center' },
+  lockIconBox: { width: 80, height: 80, borderRadius: 40, borderWidth: 1, justifyContent: 'center', alignItems: 'center', marginBottom: 16 },
+  lockedTitle: { fontSize: 18, fontWeight: 'bold', textAlign: 'center', marginBottom: 8 },
+  lockedSub: { fontSize: 13, lineHeight: 20, textAlign: 'center', paddingHorizontal: 10 },
   daySection: { marginHorizontal: 20, marginBottom: 12 },
   dayHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderRadius: 16, borderWidth: 1 },
   dayName: { fontSize: 10, fontWeight: 'bold', textTransform: 'uppercase' },
@@ -155,12 +148,6 @@ const styles = StyleSheet.create({
   exercisesBox: { paddingHorizontal: 16, borderBottomLeftRadius: 16, borderBottomRightRadius: 16, borderLeftWidth: 1, borderRightWidth: 1, borderBottomWidth: 1, marginTop: -8, paddingTop: 8 },
   completeBtn: { marginVertical: 20, height: 50, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
   completeText: { fontWeight: 'bold' },
-  historySection: { padding: 20, marginTop: 20 },
-  sectionTitle: { fontSize: 20, fontWeight: 'bold', marginBottom: 16 },
-  historyCard: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderRadius: 16, borderWidth: 1, marginBottom: 12 },
-  histDate: { fontSize: 10, fontWeight: 'bold' },
-  histFocus: { fontSize: 15, fontWeight: 'bold', marginTop: 2 },
-  setCount: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 }
 });
 
 export default WorkoutScreen;

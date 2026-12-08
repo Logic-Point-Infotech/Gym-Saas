@@ -54,6 +54,9 @@ const trainerApiRoutes = require('./routes/trainerApiRoutes');
 const membershipRoutes = require('./routes/membershipRoutes');
 const trainerDiscoveryRoutes = require('./routes/trainerDiscoveryRoutes');
 const dietRoutes = require('./routes/dietRoutes');
+const messageRoutes = require('./routes/messageRoutes');
+const appointmentRoutes = require('./routes/appointmentRoutes');
+const integrationRoutes = require('./routes/integrationRoutes');
 
 // Mount Routes
 app.use('/api/auth', authRoutes);
@@ -66,6 +69,9 @@ app.use('/api/attendance', attendanceRoutes);
 app.use('/api/memberships', membershipRoutes);
 app.use('/api/trainers', trainerDiscoveryRoutes);
 app.use('/api/diet', dietRoutes);
+app.use('/api/messages', messageRoutes);
+app.use('/api/appointments', appointmentRoutes);
+app.use('/api/integration', integrationRoutes);
 app.use('/api', trainerApiRoutes);
 
 // Health Check

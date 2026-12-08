@@ -19,6 +19,14 @@ server_out.log
 *.mp4
 *.apk
 
+# Large datasets, ML models & external reference builds
+mealai/
+vyayam from Anshul Nagpure
+*.pt
+*.onnx
+*.db
+.next/
+
 # Expo
 .expo/
 dist/

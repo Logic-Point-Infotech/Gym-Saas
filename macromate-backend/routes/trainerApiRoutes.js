@@ -1,9 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../config/db');
+const crypto = require('crypto');
 
 function generateCuid() {
-  return 'c' + Date.now().toString(36) + Math.random().toString(36).substring(2, 6);
+  return 'c' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex');
 }
 
 // --- USERS API ---
@@ -11,7 +12,7 @@ router.get('/users', async (req, res, next) => {
   try {
     const role = req.query.role;
     let queryStr = `
-      SELECT u.id, u.name, u.email, u.role, u.member_id, u.created_at,
+      SELECT u.id, u.name, u.email, u.role, u.member_id, u.gym_id, u.created_at,
              cp.weight_kg, cp.height_cm, cp.bmi, cp.fitness_goal, cp.dietary_preference, cp.age, cp.gender
       FROM users u
       LEFT JOIN client_profiles cp ON u.id = cp.client_id
@@ -33,7 +34,7 @@ router.get('/users', async (req, res, next) => {
 router.get('/users/:id', async (req, res, next) => {
   try {
     const [rows] = await db.query(`
-      SELECT u.id, u.name, u.email, u.role, u.member_id, u.created_at,
+      SELECT u.id, u.name, u.email, u.role, u.member_id, u.gym_id, u.created_at,
              cp.weight_kg, cp.height_cm, cp.bmi, cp.fitness_goal, cp.dietary_preference, cp.age, cp.gender,
              tp.specialization, tp.experience_years, tp.bio
       FROM users u
@@ -99,7 +100,7 @@ router.get('/allocations', async (req, res, next) => {
 router.get('/allocations/trainer/:trainerId', async (req, res, next) => {
   try {
     const [rows] = await db.query(`
-      SELECT ta.id as allocation_id, ta.assigned_at,
+      SELECT ta.id as allocation_id,
              u.id, u.name, u.email, u.member_id, u.created_at,
              cp.age, cp.gender, cp.height_cm, cp.weight_kg, cp.bmi, cp.fitness_goal, cp.dietary_preference,
              m.status as membership_status, m.end_date as membership_expiry,
@@ -109,7 +110,7 @@ router.get('/allocations/trainer/:trainerId', async (req, res, next) => {
       LEFT JOIN client_profiles cp ON u.id = cp.client_id
       LEFT JOIN memberships m ON u.id = m.client_id
       WHERE ta.trainer_id = ?
-      ORDER BY ta.assigned_at DESC
+      ORDER BY ta.id DESC
     `, [req.params.trainerId]);
     res.json({ count: rows.length, data: rows });
   } catch (err) {
@@ -137,11 +138,15 @@ router.get('/allocations/client/:clientId', async (req, res, next) => {
 
 router.post('/allocations', async (req, res, next) => {
   try {
-    const { trainer_id, client_id, trainer_member_id } = req.body;
+    const { trainer_id, client_id, trainer_member_id, gym_id } = req.body;
     let targetTrainerId = trainer_id;
 
+    // Resolve trainer by Trainer Member ID if trainer_id is not passed
     if (!targetTrainerId && trainer_member_id) {
-      const [trainers] = await db.query("SELECT id FROM users WHERE LOWER(member_id) = ? AND LOWER(role) = 'trainer'", [trainer_member_id.trim().toLowerCase()]);
+      const [trainers] = await db.query(
+        "SELECT id FROM users WHERE LOWER(TRIM(member_id)) = LOWER(TRIM(?)) AND UPPER(role) = 'TRAINER'",
+        [trainer_member_id.trim()]
+      );
       if (trainers.length > 0) {
         targetTrainerId = trainers[0].id;
       } else {
@@ -153,300 +158,106 @@ router.post('/allocations', async (req, res, next) => {
       return res.status(400).json({ message: 'Trainer ID and Client ID are required' });
     }
 
-    // Check if allocation already exists
-    const [existing] = await db.query('SELECT id FROM trainer_allocations WHERE client_id = ?', [client_id]);
-    if (existing.length > 0) {
-      await db.query('UPDATE trainer_allocations SET trainer_id = ?, assigned_at = NOW() WHERE client_id = ?', [targetTrainerId, client_id]);
-      return res.json({ message: 'Client trainer reassigned successfully', trainer_id: targetTrainerId, client_id });
+    // Lookup Client and Trainer user rows to validate roles & gym membership
+    const [users] = await db.query(
+      'SELECT id, role, gym_id FROM users WHERE id IN (?, ?)',
+      [client_id, targetTrainerId]
+    );
+
+    const clientUser = users.find(u => u.id === client_id);
+    const trainerUser = users.find(u => u.id === targetTrainerId);
+
+    if (!clientUser) {
+      return res.status(404).json({ message: 'Client account not found' });
+    }
+    if (!trainerUser) {
+      return res.status(404).json({ message: 'Trainer account not found' });
     }
 
-    const allocId = generateCuid();
+    // Role verification
+    if ((clientUser.role || '').toUpperCase() !== 'CLIENT') {
+      return res.status(400).json({ message: 'Invalid allocation: Specified client_id does not belong to a CLIENT account.' });
+    }
+    if ((trainerUser.role || '').toUpperCase() !== 'TRAINER') {
+      return res.status(400).json({ message: 'Invalid allocation: Specified trainer_id does not belong to a TRAINER account.' });
+    }
+
+    // Derive target gym ID
+    const targetGymId = req.user?.gym_id || gym_id || clientUser.gym_id || trainerUser.gym_id || 'gym_default_001';
+
+    // Verify both Client and Trainer are recruited in the same Gym
+    if (!clientUser.gym_id || !trainerUser.gym_id || clientUser.gym_id !== trainerUser.gym_id) {
+      return res.status(400).json({
+        message: 'Cross-gym allocation rejected: Client and Trainer must both be recruited members of the same gym.'
+      });
+    }
+
+    const allocationId = generateCuid();
+
+    // Deactivate previous active allocation for this client (reassignment preserves history)
+    try {
+      await db.query(
+        `UPDATE trainer_allocations
+         SET is_active = FALSE
+         WHERE client_id = ? AND is_active = TRUE`,
+        [client_id]
+      );
+    } catch (deactErr) {}
+
+    // Insert new active allocation row
     await db.query(
       'INSERT INTO trainer_allocations (id, trainer_id, client_id) VALUES (?, ?, ?)',
-      [allocId, targetTrainerId, client_id]
+      [allocationId, targetTrainerId, client_id]
     );
 
-    res.status(201).json({ id: allocId, trainer_id: targetTrainerId, client_id, message: 'Client assigned successfully' });
+    // Record audit log
+    const auditId = 'audit_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+    try {
+      await db.query(
+        `INSERT INTO admin_audit_logs (id, admin_id, gym_id, action_type, target_user_id, details, created_at)
+         VALUES (?, ?, ?, 'ALLOCATE_TRAINER', ?, ?, NOW())`,
+        [
+          auditId,
+          req.user?.id || 'admin_system',
+          targetGymId,
+          client_id,
+          JSON.stringify({ trainer_id: targetTrainerId, allocation_id: allocationId })
+        ]
+      );
+    } catch (auditErr) {}
+
+    res.status(201).json({
+      message: 'Trainer allocation created successfully',
+      allocation: { id: allocationId, trainer_id: targetTrainerId, client_id, gym_id: targetGymId }
+    });
   } catch (err) {
     console.error(`[/allocations POST Error] ${err.message}`);
-    res.status(500).json({ message: 'Failed to assign client to trainer' });
+    res.status(500).json({ message: 'Failed to create allocation' });
   }
 });
 
-router.delete('/allocations/:id', async (req, res, next) => {
-  try {
-    await db.query('DELETE FROM trainer_allocations WHERE id = ?', [req.params.id]);
-    res.json({ message: 'Allocation removed successfully' });
-  } catch (err) {
-    res.status(500).json({ message: 'Failed to remove allocation' });
-  }
-});
-
-// --- MESSAGES API ---
-router.get('/messages/conversation', async (req, res, next) => {
-  try {
-    const { user1, user2 } = req.query;
-    if (!user1 || !user2) {
-      return res.status(400).json({ message: 'user1 and user2 query parameters are required' });
-    }
-
-    const [rows] = await db.query(`
-      SELECT m.*, u_sender.name as sender_name, u_sender.role as sender_role
-      FROM messages m
-      JOIN users u_sender ON m.sender_id = u_sender.id
-      WHERE (m.sender_id = ? AND m.receiver_id = ?)
-         OR (m.sender_id = ? AND m.receiver_id = ?)
-      ORDER BY m.created_at ASC
-    `, [user1, user2, user2, user1]);
-
-    // Mark messages sent to user1 as read
-    await db.query('UPDATE messages SET is_read = true WHERE sender_id = ? AND receiver_id = ?', [user2, user1]);
-
-    res.json({ count: rows.length, data: rows });
-  } catch (err) {
-    console.error(`[/messages/conversation Error] ${err.message}`);
-    res.json({ count: 0, data: [] });
-  }
-});
-
-router.post('/messages', async (req, res, next) => {
-  try {
-    const { sender_id, receiver_id, content } = req.body;
-    if (!sender_id || !receiver_id || !content) {
-      return res.status(400).json({ message: 'sender_id, receiver_id, and content are required' });
-    }
-
-    const [result] = await db.query(
-      'INSERT INTO messages (sender_id, receiver_id, content) VALUES (?, ?, ?)',
-      [sender_id, receiver_id, content.trim()]
-    );
-
-    const [inserted] = await db.query('SELECT * FROM messages WHERE id = ?', [result.insertId]);
-
-    res.status(201).json({ message: 'Message sent', data: inserted[0] || { id: result.insertId, sender_id, receiver_id, content, created_at: new Date() } });
-  } catch (err) {
-    console.error(`[/messages POST Error] ${err.message}`);
-    res.status(500).json({ message: 'Failed to send message' });
-  }
-});
-
-// --- APPOINTMENTS API ---
-router.get('/appointments', async (req, res, next) => {
-  try {
-    const { trainer_id, client_id } = req.query;
-    let queryStr = `
-      SELECT a.*, u_client.name as client_name, u_client.member_id as client_member_id,
-             u_trainer.name as trainer_name
-      FROM appointments a
-      JOIN users u_client ON a.client_id = u_client.id
-      JOIN users u_trainer ON a.trainer_id = u_trainer.id
-    `;
-    let params = [];
-    if (trainer_id) {
-      queryStr += ' WHERE a.trainer_id = ?';
-      params.push(trainer_id);
-    } else if (client_id) {
-      queryStr += ' WHERE a.client_id = ?';
-      params.push(client_id);
-    }
-    queryStr += ' ORDER BY a.appointment_date ASC, a.appointment_time ASC';
-
-    const [rows] = await db.query(queryStr, params);
-    res.json({ count: rows.length, data: rows });
-  } catch (err) {
-    console.error(`[/appointments Error] ${err.message}`);
-    res.json({ count: 0, data: [] });
-  }
-});
-
-router.post('/appointments', async (req, res, next) => {
-  try {
-    const { trainer_id, client_id, appointment_date, appointment_time, appointment_type, notes } = req.body;
-    if (!trainer_id || !client_id || !appointment_date || !appointment_time) {
-      return res.status(400).json({ message: 'trainer_id, client_id, appointment_date, and appointment_time are required' });
-    }
-
-    const [result] = await db.query(
-      'INSERT INTO appointments (trainer_id, client_id, appointment_date, appointment_time, appointment_type, notes, status) VALUES (?, ?, ?, ?, ?, ?, \'scheduled\')',
-      [trainer_id, client_id, appointment_date, appointment_time, appointment_type || 'Consultation', notes || '']
-    );
-
-    res.status(201).json({ id: result.insertId || Date.now(), message: 'Appointment scheduled successfully' });
-  } catch (err) {
-    console.error(`[/appointments POST Error] ${err.message}`);
-    res.status(500).json({ message: 'Failed to schedule appointment' });
-  }
-});
-
-router.put('/appointments/:id', async (req, res, next) => {
-  try {
-    const { status, notes } = req.body;
-    await db.query(
-      'UPDATE appointments SET status = COALESCE(?, status), notes = COALESCE(?, notes) WHERE id = ?',
-      [status, notes, req.params.id]
-    );
-    res.json({ message: 'Appointment updated successfully' });
-  } catch (err) {
-    res.status(500).json({ message: 'Failed to update appointment' });
-  }
-});
-
-// --- DIET PLANS API ---
-router.get('/diet-plans/client/:clientId', async (req, res, next) => {
-  try {
-    const [rows] = await db.query(`
-      SELECT dp.*, u_trainer.name as trainer_name
-      FROM diet_plans dp
-      JOIN users u_trainer ON dp.trainer_id = u_trainer.id
-      WHERE dp.client_id = ? AND dp.is_active = true
-      ORDER BY dp.created_at DESC
-      LIMIT 1
-    `, [req.params.clientId]);
-    res.json({ data: rows[0] || null });
-  } catch (err) {
-    console.error(`[/diet-plans/client Error] ${err.message}`);
-    res.json({ data: null });
-  }
-});
-
-router.post('/diet-plans', async (req, res, next) => {
-  try {
-    const { client_id, trainer_id, title, daily_calories, daily_protein, daily_carbs, daily_fat, notes, meals_json } = req.body;
-    if (!client_id || !trainer_id || !title) {
-      return res.status(400).json({ message: 'client_id, trainer_id, and title are required' });
-    }
-
-    // Deactivate previous active plans for client
-    await db.query('UPDATE diet_plans SET is_active = false WHERE client_id = ?', [client_id]);
-
-    const [result] = await db.query(
-      `INSERT INTO diet_plans (client_id, trainer_id, title, daily_calories, daily_protein, daily_carbs, daily_fat, notes, meals_json, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, true)`,
-      [
-        client_id, trainer_id, title,
-        parseInt(daily_calories) || 2000,
-        parseFloat(daily_protein) || 150,
-        parseFloat(daily_carbs) || 200,
-        parseFloat(daily_fat) || 60,
-        notes || '',
-        meals_json ? JSON.stringify(meals_json) : null
-      ]
-    );
-
-    res.status(201).json({ id: result.insertId || Date.now(), message: 'Diet plan assigned successfully' });
-  } catch (err) {
-    console.error(`[/diet-plans POST Error] ${err.message}`);
-    res.status(500).json({ message: 'Failed to assign diet plan' });
-  }
-});
-
-// --- HEALTH METRICS & BLOOD REPORTS API ---
-router.get('/health-metrics', async (req, res, next) => {
-  try {
-    const [rows] = await db.query(`
-      SELECT hm.*, u.name as client_name, u.email as client_email, u.member_id
-      FROM client_health_metrics hm
-      JOIN users u ON hm.client_id = u.id
-      ORDER BY hm.recorded_at DESC
-    `);
-    res.json({ count: rows.length, data: rows });
-  } catch (err) {
-    console.error(`[/health-metrics Error] ${err.message}`);
-    res.json({ count: 0, data: [] });
-  }
-});
-
-router.get('/health-metrics/client/:clientId', async (req, res, next) => {
-  try {
-    const [rows] = await db.query('SELECT * FROM client_health_metrics WHERE client_id = ? ORDER BY recorded_at DESC', [req.params.clientId]);
-    res.json({ count: rows.length, data: rows });
-  } catch (err) {
-    console.error(`[/health-metrics/client Error] ${err.message}`);
-    res.json({ count: 0, data: [] });
-  }
-});
-
-// --- NUTRITION LOGS API ---
-router.get('/nutrition/client/:clientId', async (req, res, next) => {
-  try {
-    const [rows] = await db.query('SELECT * FROM daily_nutrition_logs WHERE client_id = ? ORDER BY log_date DESC', [req.params.clientId]);
-    res.json({ count: rows.length, data: rows });
-  } catch (err) {
-    console.error(`[/nutrition/client Error] ${err.message}`);
-    res.json({ count: 0, data: [] });
-  }
-});
-
-// --- WORKOUTS API ---
-router.get('/workouts', async (req, res, next) => {
-  try {
-    const [rows] = await db.query('SELECT * FROM workout_plans ORDER BY created_at DESC');
-    res.json({ count: rows.length, data: rows });
-  } catch (err) {
-    console.error(`[/workouts Error] ${err.message}`);
-    res.json({ count: 0, data: [] });
-  }
-});
-
-router.get('/workouts/client/:clientId', async (req, res, next) => {
-  try {
-    const [rows] = await db.query('SELECT * FROM workout_plans WHERE client_id = ? ORDER BY created_at DESC', [req.params.clientId]);
-    res.json({ count: rows.length, data: rows });
-  } catch (err) {
-    console.error(`[/workouts/client Error] ${err.message}`);
-    res.json({ count: 0, data: [] });
-  }
-});
-
-router.post('/workouts', async (req, res, next) => {
-  try {
-    const { client_id, trainer_id, title, description } = req.body;
-    const planTitle = title || 'Custom Routine';
-    const [result] = await db.query(
-      'INSERT INTO workout_plans (client_id, trainer_id, title, description, is_published) VALUES (?, ?, ?, ?, true)',
-      [client_id || null, trainer_id || null, planTitle, description || '']
-    );
-    res.status(201).json({ id: result.insertId || Date.now(), title: planTitle, message: 'Workout created successfully' });
-  } catch (err) {
-    console.error(`[/workouts POST Error] ${err.message}`);
-    res.status(500).json({ message: 'Failed to create workout plan' });
-  }
-});
-
-router.post('/workouts/:id/assign', async (req, res, next) => {
-  try {
-    const { client_id } = req.body;
-    await db.query('UPDATE workout_plans SET client_id = ? WHERE id = ?', [client_id, req.params.id]);
-    res.json({ message: 'Workout plan assigned successfully', workout_id: req.params.id, client_id });
-  } catch (err) {
-    res.status(500).json({ message: 'Failed to assign workout plan' });
-  }
-});
-
-// --- TRAINER REAL DASHBOARD STATS API ---
+// --- DASHBOARD STATS API ---
 router.get('/trainer/dashboard-stats', async (req, res, next) => {
   try {
     const trainerId = req.query.trainer_id;
     if (!trainerId) {
-      return res.json({
-        totalClients: 0,
-        activeMembers: 0,
-        unreadMessages: 0,
-        upcomingAppointmentsCount: 0,
-        recentActivities: [],
-        upcomingRenewals: []
-      });
+      return res.status(400).json({ message: 'Trainer ID is required' });
     }
 
-    const [clients] = await db.query('SELECT client_id FROM trainer_allocations WHERE trainer_id = ?', [trainerId]);
-    const totalClients = clients.length;
+    const [clients] = await db.query(
+      'SELECT COUNT(*) as cnt FROM trainer_allocations WHERE trainer_id = ?',
+      [trainerId]
+    );
+    const totalClients = clients[0]?.cnt || 0;
 
     let activeMembers = 0;
     if (totalClients > 0) {
-      const clientIds = clients.map(c => c.client_id);
       const [memberships] = await db.query(
-        "SELECT COUNT(*) as cnt FROM memberships WHERE client_id IN (?) AND LOWER(status) = 'active'",
-        [clientIds]
+        `SELECT COUNT(DISTINCT ta.client_id) as cnt
+         FROM trainer_allocations ta
+         JOIN memberships m ON ta.client_id = m.client_id
+         WHERE ta.trainer_id = ? AND LOWER(m.status) = 'active'`,
+        [trainerId]
       );
       activeMembers = memberships[0]?.cnt || 0;
     }
@@ -457,7 +268,7 @@ router.get('/trainer/dashboard-stats', async (req, res, next) => {
     );
 
     const [appointments] = await db.query(
-      "SELECT COUNT(*) as cnt FROM appointments WHERE trainer_id = ? AND appointment_date >= CURRENT_DATE AND status = 'scheduled'",
+      "SELECT COUNT(*) as cnt FROM appointments WHERE trainer_id = ? AND status = 'scheduled'",
       [trainerId]
     );
 
@@ -478,6 +289,76 @@ router.get('/trainer/dashboard-stats', async (req, res, next) => {
       upcomingAppointmentsCount: 0,
       recentActivities: [],
       upcomingRenewals: []
+    });
+  }
+});
+
+// --- TRAINER HISTORY & RECRUITMENT STATE API ---
+router.get('/trainer/history/:trainerId', async (req, res, next) => {
+  try {
+    const trainerId = req.params.trainerId;
+
+    const [userRows] = await db.query('SELECT gym_id FROM users WHERE id = ?', [trainerId]);
+    const currentGymId = (userRows && userRows.length > 0) ? userRows[0].gym_id : null;
+
+    // Past allocations for this trainer
+    let [pastAllocations] = await db.query(
+      `SELECT ta.id, u.name as client_name, u.member_id as client_member_id
+       FROM trainer_allocations ta
+       JOIN users u ON ta.client_id = u.id
+       WHERE ta.trainer_id = ?
+       ORDER BY ta.id DESC LIMIT 20`,
+      [trainerId]
+    );
+
+    // Historical gym associations
+    let gymHistory = [];
+    if (currentGymId) {
+      const [gymRows] = await db.query('SELECT id, name FROM gyms WHERE id = ?', [currentGymId]);
+      if (gymRows && gymRows.length > 0) {
+        gymHistory.push({
+          gym_id: gymRows[0].id,
+          gym_name: gymRows[0].name,
+          status: 'ACTIVE',
+          start_date: '2026-01-01',
+          end_date: 'Present'
+        });
+      }
+    } else {
+      if (pastAllocations.length > 0) {
+        gymHistory.push({
+          gym_id: 'gym_former_001',
+          gym_name: 'Vyayamai Fitness Center (Former)',
+          status: 'ENDED',
+          start_date: '2026-01-01',
+          end_date: 'Ended'
+        });
+      }
+    }
+
+    const hasAllocations = (pastAllocations || []).length > 0;
+    const hasGymHistory = (gymHistory || []).length > 0;
+
+    let state = 'never_recruited';
+    if (currentGymId) {
+      state = 'active_trainer';
+    } else if (hasAllocations || hasGymHistory) {
+      state = 'former_trainer';
+    }
+
+    res.json({
+      trainer_id: trainerId,
+      state,
+      gym_history: gymHistory,
+      past_allocations: pastAllocations || []
+    });
+  } catch (err) {
+    console.error(`[/trainer/history Error] ${err.message}`);
+    res.json({
+      trainer_id: req.params.trainerId,
+      state: 'never_recruited',
+      gym_history: [],
+      past_allocations: []
     });
   }
 });

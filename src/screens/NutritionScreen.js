@@ -27,45 +27,14 @@ const NutritionScreen = () => {
   const [logData, setLogData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-
-  const onMealSavedSuccess = async (foods, imageUri, nutrition) => {
-    try {
-      await logMeal({
-        meal_type: 'AI Camera Scan',
-        detected_foods: foods,
-        total_calories: nutrition.calories,
-        total_protein: nutrition.protein,
-        total_carbs: nutrition.carbs,
-        total_fat: nutrition.fats,
-        image_url: imageUri
-      });
-      fetchLog();
-      setActiveTab('log');
-      Alert.alert('Meal Logged ✨', 'Your AI meal scan has been saved to your daily nutrition log.');
-    } catch (err) {
-      fetchLog();
-      setActiveTab('log');
-      Alert.alert('Meal Logged', 'Your meal scan has been recorded.');
-    }
-  };
-
-  const {
-    cameraStep,
-    capturedImageUri,
-    detectedItems,
-    analyzedNutrition,
-    isAnalysing,
-    handleCapture,
-    confirmAndLog,
-    resetFlow
-  } = useFoodAnalysis(onMealSavedSuccess);
+  const [isSaving, setIsSaving] = useState(false);
 
   const fetchLog = async () => {
     try {
       const data = await getTodayLog();
       setLogData(data);
     } catch (err) {
-      console.error(err);
+      console.error('[fetchLog Error]', err.message);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -80,6 +49,41 @@ const NutritionScreen = () => {
     setRefreshing(true);
     fetchLog();
   }, []);
+
+  const onMealSavedSuccess = async (foods, imageUri, nutrition) => {
+    if (isSaving) return;
+    setIsSaving(true);
+    try {
+      await logMeal({
+        meal_type: 'AI Camera Scan',
+        detected_foods: foods,
+        total_calories: nutrition.calories,
+        total_protein: nutrition.protein,
+        total_carbs: nutrition.carbs,
+        total_fat: nutrition.fats,
+        image_url: imageUri
+      });
+      await fetchLog();
+      setActiveTab('log');
+      Alert.alert('Meal Logged ✨', 'Your AI meal scan has been saved to your daily nutrition log.');
+    } catch (err) {
+      console.error('[onMealSavedSuccess Error]', err.message);
+      Alert.alert('Save Failed', err.message || 'Failed to save meal log. Please try again.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const {
+    cameraStep,
+    capturedImageUri,
+    detectedItems,
+    analyzedNutrition,
+    isAnalysing,
+    handleCapture,
+    confirmAndLog,
+    resetFlow
+  } = useFoodAnalysis(onMealSavedSuccess);
 
   const renderDailyLog = () => (
     <ScrollView
@@ -149,143 +153,161 @@ const NutritionScreen = () => {
           {capturedImageUri && (
             <Image source={{ uri: capturedImageUri }} style={styles.previewImage} />
           )}
-          <ActivityIndicator size="large" color={theme.primary} style={{ marginTop: 24 }} />
-          <Text style={[styles.loadingText, { color: theme.heading }]}>Running Vyayamai AI Vision...</Text>
-          <Text style={[styles.loadingSub, { color: theme.textSecondary }]}>
-            Identifying foods, estimating portions & calculating calories
-          </Text>
+          {isAnalysing ? (
+            <View style={styles.analyzingOverlay}>
+              <ActivityIndicator size="large" color={theme.primary} />
+              <Text style={[styles.analyzingText, { color: theme.primary }]}>Analyzing Meal Image...</Text>
+            </View>
+          ) : null}
         </View>
       )}
 
       {cameraStep === 'results' && (
-        <ScrollView contentContainerStyle={styles.resultsContent}>
+        <ScrollView style={styles.resultsContainer}>
           {capturedImageUri && (
             <Image source={{ uri: capturedImageUri }} style={styles.resultsImage} />
           )}
-
           <View style={[styles.resultsCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <View style={styles.resultsHeader}>
-              <Text style={[styles.cardTitle, { color: theme.heading }]}>Recognized Food Items</Text>
-              <View style={[styles.confidenceBadge, { backgroundColor: theme.primary + '22', borderColor: theme.primary }]}>
-                <Text style={[styles.confidenceText, { color: theme.primary }]}>AI 92% MATCH</Text>
+            <Text style={[styles.cardTitle, { color: theme.heading }]}>Detected Foods</Text>
+            {detectedItems.map((item, index) => (
+              <View key={index} style={styles.detectedRow}>
+                <MaterialCommunityIcons name="check-circle" size={18} color={theme.success} />
+                <Text style={[styles.detectedText, { color: theme.textPrimary }]}>{item}</Text>
+              </View>
+            ))}
+
+            <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+            <Text style={[styles.cardTitle, { color: theme.heading }]}>Nutritional Summary</Text>
+            <View style={styles.macroSummaryRow}>
+              <View style={styles.macroItem}>
+                <Text style={[styles.macroVal, { color: theme.primary }]}>{analyzedNutrition.calories}</Text>
+                <Text style={[styles.macroLbl, { color: theme.textSecondary }]}>Calories</Text>
+              </View>
+              <View style={styles.macroItem}>
+                <Text style={[styles.macroVal, { color: theme.success }]}>{analyzedNutrition.protein}g</Text>
+                <Text style={[styles.macroLbl, { color: theme.textSecondary }]}>Protein</Text>
+              </View>
+              <View style={styles.macroItem}>
+                <Text style={[styles.macroVal, { color: theme.warning }]}>{analyzedNutrition.carbs}g</Text>
+                <Text style={[styles.macroLbl, { color: theme.textSecondary }]}>Carbs</Text>
+              </View>
+              <View style={styles.macroItem}>
+                <Text style={[styles.macroVal, { color: theme.error }]}>{analyzedNutrition.fats}g</Text>
+                <Text style={[styles.macroLbl, { color: theme.textSecondary }]}>Fats</Text>
               </View>
             </View>
 
-            <View style={styles.foodTagsRow}>
-              {detectedItems.map((item, idx) => (
-                <View key={idx} style={[styles.foodTag, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
-                  <MaterialCommunityIcons name="check" size={14} color={theme.primary} />
-                  <Text style={[styles.foodTagText, { color: theme.heading }]}>{item}</Text>
-                </View>
-              ))}
-            </View>
+            <TouchableOpacity
+              style={[styles.saveLogBtn, { backgroundColor: theme.primary }, isSaving && { opacity: 0.6 }]}
+              onPress={confirmAndLog}
+              disabled={isSaving}
+            >
+              {isSaving ? (
+                <ActivityIndicator color={theme.onPrimary} />
+              ) : (
+                <>
+                  <MaterialCommunityIcons name="content-save-check" size={20} color={theme.onPrimary} />
+                  <Text style={[styles.saveLogBtnText, { color: theme.onPrimary }]}>Save to Nutrition Logs</Text>
+                </>
+              )}
+            </TouchableOpacity>
 
-            <View style={styles.nutritionGrid}>
-              <View style={styles.nutriCol}>
-                <Text style={[styles.nutriVal, { color: theme.primary }]}>{analyzedNutrition.calories}</Text>
-                <Text style={[styles.nutriLabel, { color: theme.textSecondary }]}>CALORIES</Text>
-              </View>
-              <View style={styles.nutriCol}>
-                <Text style={[styles.nutriVal, { color: theme.success }]}>{analyzedNutrition.protein}g</Text>
-                <Text style={[styles.nutriLabel, { color: theme.textSecondary }]}>PROTEIN</Text>
-              </View>
-              <View style={styles.nutriCol}>
-                <Text style={[styles.nutriVal, { color: theme.primary }]}>{analyzedNutrition.carbs}g</Text>
-                <Text style={[styles.nutriLabel, { color: theme.textSecondary }]}>CARBS</Text>
-              </View>
-              <View style={styles.nutriCol}>
-                <Text style={[styles.nutriVal, { color: theme.warning }]}>{analyzedNutrition.fats}g</Text>
-                <Text style={[styles.nutriLabel, { color: theme.textSecondary }]}>FAT</Text>
-              </View>
-            </View>
-
-            <View style={styles.resultsActions}>
-              <TouchableOpacity style={[styles.retakeBtn, { borderColor: theme.border }]} onPress={resetFlow}>
-                <Text style={{ color: theme.textSecondary, fontWeight: 'bold' }}>Retake</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity style={[styles.confirmBtn, { backgroundColor: theme.primary }]} onPress={confirmAndLog}>
-                <Text style={[styles.confirmBtnText, { color: theme.onPrimary }]}>Save to Meal Log</Text>
-              </TouchableOpacity>
-            </View>
+            <TouchableOpacity style={styles.retakeBtn} onPress={resetFlow} disabled={isSaving}>
+              <Text style={[styles.retakeBtnText, { color: theme.textSecondary }]}>Retake Photo</Text>
+            </TouchableOpacity>
           </View>
         </ScrollView>
+      )}
+
+      {cameraStep === 'success' && (
+        <View style={styles.center}>
+          <MaterialCommunityIcons name="check-circle-outline" size={72} color={theme.success} />
+          <Text style={[styles.successTitle, { color: theme.heading }]}>Meal Logged!</Text>
+        </View>
       )}
     </View>
   );
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <View style={styles.tabBar}>
+      <View style={styles.tabHeader}>
         <TouchableOpacity
+          style={[styles.tabBtn, activeTab === 'log' && { borderBottomColor: theme.primary, borderBottomWidth: 3 }]}
           onPress={() => setActiveTab('log')}
-          style={[styles.tab, activeTab === 'log' && { borderBottomColor: theme.primary }]}
         >
-          <Text style={[styles.tabText, { color: activeTab === 'log' ? theme.primary : theme.textSecondary }]}>Daily Log</Text>
+          <Text style={[styles.tabBtnText, { color: activeTab === 'log' ? theme.primary : theme.textSecondary }]}>
+            Daily Log
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
+          style={[styles.tabBtn, activeTab === 'camera' && { borderBottomColor: theme.primary, borderBottomWidth: 3 }]}
           onPress={() => setActiveTab('camera')}
-          style={[styles.tab, activeTab === 'camera' && { borderBottomColor: theme.primary }]}
         >
-          <Text style={[styles.tabText, { color: activeTab === 'camera' ? theme.primary : theme.textSecondary }]}>AI Meal Camera</Text>
+          <Text style={[styles.tabBtnText, { color: activeTab === 'camera' ? theme.primary : theme.textSecondary }]}>
+            AI Meal Camera
+          </Text>
         </TouchableOpacity>
       </View>
 
-      {loading && !refreshing ? (
-        <View style={styles.center}><ActivityIndicator size="large" color={theme.primary} /></View>
+      {loading && activeTab === 'log' ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={theme.primary} />
+        </View>
+      ) : activeTab === 'log' ? (
+        renderDailyLog()
       ) : (
-        activeTab === 'log' ? renderDailyLog() : renderMealCamera()
+        renderMealCamera()
       )}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  tabBar: { flexDirection: 'row', paddingTop: 60, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.08)' },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: 16, borderBottomWidth: 3, borderBottomColor: 'transparent' },
-  tabText: { fontSize: 16, fontWeight: 'bold' },
-  tabContent: { flex: 1, padding: 20 },
-  progressCard: { padding: 20, borderRadius: 20, borderWidth: 1, marginBottom: 24 },
+  container: { flex: 1, paddingTop: 50 },
+  tabHeader: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: '#303030' },
+  tabBtn: { flex: 1, paddingVertical: 14, alignItems: 'center' },
+  tabBtnText: { fontSize: 15, fontWeight: 'bold' },
+  tabContent: { flex: 1, padding: 16 },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
+  progressCard: { padding: 20, borderRadius: 20, borderWidth: 1, marginBottom: 20 },
   cardTitle: { fontSize: 16, fontWeight: 'bold' },
-  kcalInfo: { flexDirection: 'row', alignItems: 'baseline', marginVertical: 10 },
+  kcalInfo: { flexDirection: 'row', alignItems: 'baseline', gap: 6, marginVertical: 12 },
   kcalVal: { fontSize: 32, fontWeight: 'bold' },
-  kcalTarget: { fontSize: 14, marginLeft: 8 },
+  kcalTarget: { fontSize: 14 },
   barBg: { height: 10, borderRadius: 5, overflow: 'hidden' },
   barFill: { height: '100%', borderRadius: 5 },
-  sectionTitle: { fontSize: 20, fontWeight: 'bold', marginBottom: 16 },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  emptyText: { marginTop: 12, fontSize: 15 },
-  cameraContainer: { flex: 1, padding: 20, justifyContent: 'center' },
-  cameraCircle: { width: 140, height: 140, borderRadius: 70, justifyContent: 'center', alignItems: 'center', marginBottom: 20, borderWidth: 2 },
-  cameraHint: { fontSize: 22, fontWeight: 'bold' },
-  cameraSub: { fontSize: 13, marginTop: 8, textAlign: 'center', lineHeight: 20, maxWidth: 280 },
-  buttonRow: { flexDirection: 'row', gap: 12, marginTop: 32 },
-  captureBtn: { height: 52, paddingHorizontal: 24, borderRadius: 14, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  captureBtnText: { fontSize: 16, fontWeight: 'bold' },
-  galleryBtn: { height: 52, paddingHorizontal: 24, borderRadius: 14, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  galleryBtnText: { fontSize: 16, fontWeight: 'bold' },
-  previewImage: { width: width - 80, height: width - 80, borderRadius: 24 },
-  loadingText: { fontSize: 18, fontWeight: 'bold', marginTop: 20 },
-  loadingSub: { fontSize: 13, marginTop: 6, textAlign: 'center' },
-  resultsContent: { paddingVertical: 20, alignItems: 'center' },
-  resultsImage: { width: width - 40, height: 220, borderRadius: 20, marginBottom: 16 },
-  resultsCard: { width: '100%', padding: 20, borderRadius: 24, borderWidth: 1 },
-  resultsHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
-  confidenceBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1 },
-  confidenceText: { fontSize: 10, fontWeight: 'bold' },
-  foodTagsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 20 },
-  foodTag: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, borderWidth: 1, gap: 4 },
-  foodTagText: { fontSize: 12, fontWeight: 'bold' },
-  nutritionGrid: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 16, borderTopWidth: 1, borderBottomWidth: 1, borderColor: '#303030', marginBottom: 20 },
-  nutriCol: { alignItems: 'center', flex: 1 },
-  nutriVal: { fontSize: 18, fontWeight: 'bold' },
-  nutriLabel: { fontSize: 9, fontWeight: 'bold', marginTop: 2 },
-  resultsActions: { flexDirection: 'row', gap: 12 },
-  retakeBtn: { flex: 1, height: 50, borderRadius: 12, borderWidth: 1, justifyContent: 'center', alignItems: 'center' },
-  confirmBtn: { flex: 2, height: 50, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
-  confirmBtnText: { fontSize: 15, fontWeight: 'bold' },
+  mealList: { marginTop: 10 },
+  sectionTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 12 },
+  emptyText: { marginTop: 12, fontSize: 14 },
+  cameraContainer: { flex: 1 },
+  cameraCircle: { width: 120, height: 120, borderRadius: 60, borderWidth: 2, justifyContent: 'center', alignItems: 'center', marginBottom: 20 },
+  cameraHint: { fontSize: 20, fontWeight: 'bold', marginBottom: 8 },
+  cameraSub: { fontSize: 13, textAlign: 'center', paddingHorizontal: 30, marginBottom: 24, lineHeight: 18 },
+  buttonRow: { flexDirection: 'row', gap: 12 },
+  captureBtn: { flexDirection: 'row', gap: 8, paddingHorizontal: 24, paddingVertical: 14, borderRadius: 14, alignItems: 'center' },
+  captureBtnText: { fontSize: 15, fontWeight: 'bold' },
+  galleryBtn: { flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingVertical: 14, borderRadius: 14, borderWidth: 1, alignItems: 'center' },
+  galleryBtnText: { fontSize: 15, fontWeight: 'bold' },
+  previewImage: { width: width - 40, height: 260, borderRadius: 20 },
+  analyzingOverlay: { marginTop: 20, alignItems: 'center', gap: 10 },
+  analyzingText: { fontSize: 15, fontWeight: 'bold' },
+  resultsContainer: { flex: 1, padding: 16 },
+  resultsImage: { width: '100%', height: 200, borderRadius: 16, marginBottom: 16 },
+  resultsCard: { padding: 20, borderRadius: 20, borderWidth: 1, marginBottom: 40 },
+  detectedRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
+  detectedText: { fontSize: 14, fontWeight: '500' },
+  divider: { height: 1, marginVertical: 16 },
+  macroSummaryRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 14, marginBottom: 20 },
+  macroItem: { alignItems: 'center' },
+  macroVal: { fontSize: 18, fontWeight: 'bold' },
+  macroLbl: { fontSize: 11, marginTop: 2 },
+  saveLogBtn: { flexDirection: 'row', gap: 8, height: 50, borderRadius: 14, justifyContent: 'center', alignItems: 'center' },
+  saveLogBtnText: { fontSize: 15, fontWeight: 'bold' },
+  retakeBtn: { marginTop: 12, alignItems: 'center', padding: 10 },
+  retakeBtnText: { fontSize: 14 },
+  successTitle: { fontSize: 22, fontWeight: 'bold', marginTop: 16 }
 });
 
 export default NutritionScreen;

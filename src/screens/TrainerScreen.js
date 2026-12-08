@@ -1,3 +1,4 @@
+// src/screens/TrainerScreen.js
 import React, { useState, useEffect, useContext, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -10,37 +11,34 @@ const TrainerScreen = ({ navigation }) => {
   const { theme } = useTheme();
   const { user } = useContext(AuthContext);
   const clientId = user?.id;
+  const isRecruited = !!user?.gym_id;
 
   const [assignedTrainer, setAssignedTrainer] = useState(null);
   const [messages, setMessages] = useState([]);
   const [inputMsg, setInputMsg] = useState('');
   const [loading, setLoading] = useState(true);
 
-  // Link Trainer State
-  const [trainerMemberIdInput, setTrainerMemberIdInput] = useState('');
-  const [linking, setLinking] = useState(false);
-
   const fetchAssignedTrainerAndMessages = useCallback(async () => {
-    if (!clientId) {
+    if (!clientId || !isRecruited) {
       setLoading(false);
       return;
     }
     try {
       setLoading(true);
-      const res = await client.get(`/allocations/client/${clientId}`);
-      const trainerData = res.data?.data;
+      const res = await client.get(`/allocations/client/${clientId}`).catch(() => null);
+      const trainerData = res?.data?.data;
       setAssignedTrainer(trainerData);
 
       if (trainerData?.trainer_id) {
-        const msgRes = await client.get(`/messages/conversation?user1=${clientId}&user2=${trainerData.trainer_id}`);
-        setMessages(msgRes.data?.data || []);
+        const msgRes = await client.get(`/messages/conversation?user1=${clientId}&user2=${trainerData.trainer_id}`).catch(() => null);
+        setMessages(msgRes?.data?.data || []);
       }
     } catch (err) {
       console.warn('[TrainerScreen Fetch Error]', err.message);
     } finally {
       setLoading(false);
     }
-  }, [clientId]);
+  }, [clientId, isRecruited]);
 
   useEffect(() => {
     fetchAssignedTrainerAndMessages();
@@ -52,37 +50,13 @@ const TrainerScreen = ({ navigation }) => {
     setInputMsg('');
 
     try {
-      const res = await client.post('/messages', {
-        sender_id: clientId,
+      const res = await client.post('/messages/send', {
         receiver_id: assignedTrainer.trainer_id,
-        content: msgText
+        message: msgText
       });
-      setMessages(prev => [...prev, res.data?.data || { id: Date.now(), sender_id: clientId, receiver_id: assignedTrainer.trainer_id, content: msgText, created_at: new Date() }]);
+      setMessages(prev => [...prev, res.data?.data || { id: Date.now(), sender_id: clientId, receiver_id: assignedTrainer.trainer_id, message: msgText, created_at: new Date() }]);
     } catch (err) {
       Alert.alert('Error', 'Failed to send message to trainer.');
-    }
-  };
-
-  const handleLinkTrainer = async () => {
-    const cleanId = trainerMemberIdInput.trim().toUpperCase();
-    if (!cleanId) {
-      Alert.alert('Required', 'Please enter your Trainer\'s Member ID (e.g. MM-2026-T0001)');
-      return;
-    }
-
-    setLinking(true);
-    try {
-      await client.post('/allocations', {
-        client_id: clientId,
-        trainer_member_id: cleanId
-      });
-      Alert.alert('Success ✨', 'Your personal trainer has been assigned successfully!');
-      setTrainerMemberIdInput('');
-      fetchAssignedTrainerAndMessages();
-    } catch (err) {
-      Alert.alert('Assignment Failed', err.response?.data?.message || 'Could not find a Trainer with that Member ID.');
-    } finally {
-      setLinking(false);
     }
   };
 
@@ -103,7 +77,17 @@ const TrainerScreen = ({ navigation }) => {
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        {assignedTrainer ? (
+        {!isRecruited ? (
+          <View style={[styles.lockedCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View style={[styles.lockIconBox, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
+              <MaterialCommunityIcons name="account-tie-outline" size={48} color={theme.primary} />
+            </View>
+            <Text style={[styles.lockedTitle, { color: theme.heading }]}>Join a gym to connect with your trainer.</Text>
+            <Text style={[styles.lockedSub, { color: theme.textSecondary }]}>
+              Your assigned trainer and coaching information will appear here once you join a gym.
+            </Text>
+          </View>
+        ) : assignedTrainer ? (
           <>
             {/* Trainer Profile Card */}
             <View style={[styles.profileCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -120,7 +104,7 @@ const TrainerScreen = ({ navigation }) => {
                     {assignedTrainer.specialization || 'Certified Personal Coach'}
                   </Text>
                   <Text style={[styles.trainerIdText, { color: theme.textSecondary }]}>
-                    ID: {assignedTrainer.trainer_member_id || 'MM-2026-T0001'}
+                    ID: {assignedTrainer.trainer_member_id || 'Assigned Coach'}
                   </Text>
                 </View>
               </View>
@@ -130,7 +114,7 @@ const TrainerScreen = ({ navigation }) => {
             <View style={[styles.chatCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <View style={[styles.chatHeader, { backgroundColor: theme.border + '33' }]}>
                 <Text style={[styles.chatHeaderText, { color: theme.textSecondary }]}>
-                  CHAT WITH {assignedTrainer.trainer_name.toUpperCase()}
+                  CHAT WITH {(assignedTrainer.trainer_name || 'Coach').toUpperCase()}
                 </Text>
               </View>
 
@@ -145,7 +129,7 @@ const TrainerScreen = ({ navigation }) => {
                         { backgroundColor: m.sender_id === clientId ? theme.primary + '33' : theme.border + '66' }
                       ]}
                     >
-                      <Text style={[styles.msgText, { color: theme.heading }]}>{m.content}</Text>
+                      <Text style={[styles.msgText, { color: theme.heading }]}>{m.message || m.content}</Text>
                       <Text style={[styles.msgTime, { color: theme.textSecondary }]}>
                         {new Date(m.created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </Text>
@@ -173,34 +157,12 @@ const TrainerScreen = ({ navigation }) => {
             </View>
           </>
         ) : (
-          /* Link Trainer Card when no trainer is allocated */
-          <View style={[styles.linkCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <MaterialCommunityIcons name="account-search-outline" size={48} color={theme.primary} />
-            <Text style={[styles.linkTitle, { color: theme.heading }]}>No Personal Coach Assigned Yet</Text>
-            <Text style={[styles.linkSub, { color: theme.textSecondary }]}>
-              Enter your trainer's Member ID (e.g. MM-2026-T0001) to link your account and receive custom workout & diet plans.
+          <View style={[styles.lockedCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <MaterialCommunityIcons name="account-clock-outline" size={48} color={theme.primary} />
+            <Text style={[styles.lockedTitle, { color: theme.heading, marginTop: 10 }]}>No Trainer Allocated Yet</Text>
+            <Text style={[styles.lockedSub, { color: theme.textSecondary }]}>
+              Your Gym Owner will allocate a personal trainer to your profile as part of your membership.
             </Text>
-
-            <TextInput
-              style={[styles.linkInput, { backgroundColor: theme.background, borderColor: theme.border, color: theme.textPrimary }]}
-              placeholder="Enter Trainer ID (e.g. MM-2026-T0001)"
-              placeholderTextColor={theme.muted}
-              value={trainerMemberIdInput}
-              onChangeText={setTrainerMemberIdInput}
-              autoCapitalize="characters"
-            />
-
-            <TouchableOpacity
-              style={[styles.linkBtn, { backgroundColor: theme.primary }]}
-              onPress={handleLinkTrainer}
-              disabled={linking}
-            >
-              {linking ? (
-                <ActivityIndicator color={theme.onPrimary} />
-              ) : (
-                <Text style={[styles.linkBtnText, { color: theme.onPrimary }]}>Link Personal Trainer</Text>
-              )}
-            </TouchableOpacity>
           </View>
         )}
 
@@ -217,6 +179,10 @@ const styles = StyleSheet.create({
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   appTitle: { fontSize: 20, fontWeight: 'bold' },
   scrollContent: { padding: SIZES.padding },
+  lockedCard: { padding: 24, borderRadius: 24, borderWidth: 1, alignItems: 'center', marginTop: 20 },
+  lockIconBox: { width: 80, height: 80, borderRadius: 40, borderWidth: 1, justifyContent: 'center', alignItems: 'center', marginBottom: 16 },
+  lockedTitle: { fontSize: 18, fontWeight: 'bold', textAlign: 'center', marginBottom: 8 },
+  lockedSub: { fontSize: 13, lineHeight: 20, textAlign: 'center', paddingHorizontal: 10 },
   profileCard: { padding: 20, borderRadius: 20, marginBottom: 20, borderWidth: 1 },
   profileMain: { flexDirection: 'row', alignItems: 'center' },
   trainerImageWrapper: { position: 'relative' },
@@ -237,12 +203,6 @@ const styles = StyleSheet.create({
   chatInputContainer: { padding: 12, flexDirection: 'row', gap: 10, borderTopWidth: 1 },
   input: { flex: 1, height: 44, borderRadius: 12, paddingHorizontal: 16, fontSize: 14 },
   sendBtn: { width: 44, height: 44, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
-  linkCard: { padding: 24, borderRadius: 20, borderWidth: 1, alignItems: 'center', gap: 12 },
-  linkTitle: { fontSize: 18, fontWeight: 'bold', textAlign: 'center', marginTop: 8 },
-  linkSub: { fontSize: 13, textAlign: 'center', lineHeight: 18, marginBottom: 8 },
-  linkInput: { width: '100%', height: 50, borderRadius: 12, borderWidth: 1, paddingHorizontal: 16, fontSize: 14, fontWeight: 'bold' },
-  linkBtn: { width: '100%', height: 50, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginTop: 6 },
-  linkBtnText: { fontSize: 16, fontWeight: 'bold' },
 });
 
 export default TrainerScreen;

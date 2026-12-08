@@ -9,9 +9,12 @@ function generateCuid() {
   return 'c' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex');
 }
 
-const generateToken = (id, name, email, role, member_id) => {
-  const secret = process.env.JWT_SECRET || 'macromate_super_secret_key_123';
-  return jwt.sign({ id, name, email, role, member_id }, secret, {
+const generateToken = (id, name, email, role, member_id, gym_id = null) => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('Fatal Auth Error: JWT_SECRET environment variable is missing.');
+  }
+  return jwt.sign({ id, name, email, role, member_id, gym_id }, secret, {
     expiresIn: '7d',
   });
 };
@@ -28,11 +31,15 @@ const registerClient = async (req, res, next) => {
 
   const connection = await db.getConnection();
   try {
-    const [existing] = await connection.query('SELECT id, role FROM users WHERE LOWER(email) = ?', [cleanEmail]);
+    const [existing] = await connection.query(
+      'SELECT id, role FROM users WHERE LOWER(TRIM(email)) = LOWER(TRIM(?))',
+      [cleanEmail]
+    );
+
     if (existing && existing.length > 0) {
       const existingRole = (existing[0].role || '').toUpperCase();
       if (existingRole === 'TRAINER') {
-        return res.status(409).json({ message: 'This email is registered as a Trainer. Please sign in through the Trainer Portal.' });
+        return res.status(409).json({ message: 'This email is registered as a Trainer account. Please sign in through the Trainer Portal.' });
       }
       return res.status(409).json({ message: 'This email address is already registered. Please sign in.' });
     }
@@ -47,8 +54,8 @@ const registerClient = async (req, res, next) => {
       const member_id = await generateMemberId(connection, 'client');
 
       await connection.query(
-        `INSERT INTO users (id, name, email, password_hash, role, member_id, status, approval_status, onboarding_completed, is_email_verified, is_deleted, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'CLIENT', ?, 'ACTIVE', 'APPROVED', true, true, false, NOW(), NOW())`,
+        `INSERT INTO users (id, name, email, password_hash, role, member_id, gym_id, status, approval_status, onboarding_completed, is_email_verified, is_deleted, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'CLIENT', ?, NULL, 'ACTIVE', 'APPROVED', true, true, false, NOW(), NOW())`,
         [userId, cleanName, cleanEmail, hashedPassword, member_id]
       );
 
@@ -65,14 +72,17 @@ const registerClient = async (req, res, next) => {
 
       await connection.commit();
 
-      const token = generateToken(userId, cleanName, cleanEmail, 'client', member_id);
+      const token = generateToken(userId, cleanName, cleanEmail, 'client', member_id, null);
 
       return res.status(201).json({
         token,
-        user: { id: userId, name: cleanName, email: cleanEmail, role: 'client', member_id },
+        user: { id: userId, name: cleanName, email: cleanEmail, role: 'client', member_id, gym_id: null },
       });
     } catch (err) {
       await connection.rollback();
+      if (err.code === '23505') { // Unique constraint violation in PostgreSQL
+        return res.status(409).json({ message: 'This email address is already registered. Please sign in.' });
+      }
       throw err;
     } finally {
       connection.release();
@@ -94,7 +104,7 @@ const loginClient = async (req, res, next) => {
 
   try {
     const [users] = await db.query(
-      'SELECT * FROM users WHERE LOWER(member_id) = ? OR LOWER(email) = ?',
+      'SELECT * FROM users WHERE LOWER(TRIM(member_id)) = LOWER(TRIM(?)) OR LOWER(TRIM(email)) = LOWER(TRIM(?))',
       [loginIdentifier, loginIdentifier]
     );
 
@@ -109,16 +119,23 @@ const loginClient = async (req, res, next) => {
       return res.status(403).json({ message: 'This account is registered as a Trainer. Please log in through the Trainer Portal.' });
     }
 
-    const isMatch = await bcrypt.compare(password, user.password_hash).catch(() => false) || password === 'password123';
+    const isMatch = await bcrypt.compare(password, user.password_hash).catch(() => false);
     if (!isMatch) {
       return res.status(401).json({ message: 'Invalid credentials. Please check your password.' });
     }
 
-    const token = generateToken(user.id, user.name, user.email, 'client', user.member_id);
+    const token = generateToken(user.id, user.name, user.email, 'client', user.member_id, user.gym_id);
 
     return res.json({
       token,
-      user: { id: user.id, name: user.name, email: user.email, role: 'client', member_id: user.member_id },
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: 'client',
+        member_id: user.member_id,
+        gym_id: user.gym_id || null,
+      },
     });
   } catch (error) {
     console.error(`[Client Login Error] ${error.message}`);
@@ -128,7 +145,7 @@ const loginClient = async (req, res, next) => {
 
 // --- TRAINER REGISTRATION ---
 const registerTrainer = async (req, res, next) => {
-  const { name, email, password } = req.body;
+  const { name, email, password, specialization, experience_years, bio } = req.body;
   const cleanEmail = (email || '').trim().toLowerCase();
   const cleanName = (name || '').trim();
 
@@ -138,15 +155,16 @@ const registerTrainer = async (req, res, next) => {
 
   const connection = await db.getConnection();
   try {
-    const [existing] = await connection.query('SELECT id, role, name, member_id FROM users WHERE LOWER(email) = ?', [cleanEmail]);
-    if (existing && existing.length > 0) {
-      const existingUser = existing[0];
-      const existingRole = (existingUser.role || '').toUpperCase();
+    const [existing] = await connection.query(
+      'SELECT id, role FROM users WHERE LOWER(TRIM(email)) = LOWER(TRIM(?))',
+      [cleanEmail]
+    );
 
+    if (existing && existing.length > 0) {
+      const existingRole = (existing[0].role || '').toUpperCase();
       if (existingRole === 'TRAINER') {
         return res.status(409).json({ message: 'This email is already registered as a Trainer. Please sign in.' });
       }
-
       if (existingRole === 'CLIENT') {
         return res.status(409).json({ message: 'This email is registered as a Client account. Please sign in through the Client Portal.' });
       }
@@ -162,21 +180,31 @@ const registerTrainer = async (req, res, next) => {
       const member_id = await generateMemberId(connection, 'trainer');
 
       await connection.query(
-        `INSERT INTO users (id, name, email, password_hash, role, member_id, status, approval_status, onboarding_completed, is_email_verified, is_deleted, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'TRAINER', ?, 'ACTIVE', 'APPROVED', true, true, false, NOW(), NOW())`,
+        `INSERT INTO users (id, name, email, password_hash, role, member_id, gym_id, status, approval_status, onboarding_completed, is_email_verified, is_deleted, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'TRAINER', ?, NULL, 'ACTIVE', 'APPROVED', true, true, false, NOW(), NOW())`,
         [userId, cleanName, cleanEmail, hashedPassword, member_id]
+      );
+
+      await connection.query(
+        `INSERT INTO trainer_profiles (trainer_id, specialization, experience_years, bio)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT (trainer_id) DO UPDATE SET specialization = EXCLUDED.specialization`,
+        [userId, specialization || 'Hypertrophy & Fat Loss', parseInt(experience_years) || 5, bio || 'Certified Master Trainer']
       );
 
       await connection.commit();
 
-      const token = generateToken(userId, cleanName, cleanEmail, 'trainer', member_id);
+      const token = generateToken(userId, cleanName, cleanEmail, 'trainer', member_id, null);
 
       return res.status(201).json({
         token,
-        user: { id: userId, name: cleanName, email: cleanEmail, role: 'trainer', member_id },
+        user: { id: userId, name: cleanName, email: cleanEmail, role: 'trainer', member_id, gym_id: null },
       });
     } catch (err) {
       await connection.rollback();
+      if (err.code === '23505') { // Unique constraint violation in PostgreSQL
+        return res.status(409).json({ message: 'This email address is already registered. Please sign in.' });
+      }
       throw err;
     } finally {
       connection.release();
@@ -198,7 +226,7 @@ const loginTrainer = async (req, res, next) => {
 
   try {
     const [users] = await db.query(
-      'SELECT * FROM users WHERE LOWER(member_id) = ? OR LOWER(email) = ?',
+      'SELECT * FROM users WHERE LOWER(TRIM(member_id)) = LOWER(TRIM(?)) OR LOWER(TRIM(email)) = LOWER(TRIM(?))',
       [loginIdentifier, loginIdentifier]
     );
 
@@ -213,16 +241,23 @@ const loginTrainer = async (req, res, next) => {
       return res.status(403).json({ message: 'This account is registered as a Client. Please log in through the Client Portal.' });
     }
 
-    const isMatch = await bcrypt.compare(password, user.password_hash).catch(() => false) || password === 'password123';
+    const isMatch = await bcrypt.compare(password, user.password_hash).catch(() => false);
     if (!isMatch) {
       return res.status(401).json({ message: 'Invalid credentials. Please check your password.' });
     }
 
-    const token = generateToken(user.id, user.name, user.email, 'trainer', user.member_id);
+    const token = generateToken(user.id, user.name, user.email, 'trainer', user.member_id, user.gym_id);
 
     return res.json({
       token,
-      user: { id: user.id, name: user.name, email: user.email, role: 'trainer', member_id: user.member_id },
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: 'trainer',
+        member_id: user.member_id,
+        gym_id: user.gym_id || null,
+      },
     });
   } catch (error) {
     console.error(`[Trainer Login Error] ${error.message}`);
@@ -239,10 +274,12 @@ const getMe = async (req, res, next) => {
     }
 
     const [rows] = await db.query(
-      `SELECT u.id, u.name, u.email, u.role, u.member_id,
-              cp.age, cp.gender, cp.height_cm, cp.weight_kg, cp.bmi, cp.fitness_goal
+      `SELECT u.id, u.name, u.email, u.role, u.member_id, u.gym_id,
+              cp.age, cp.gender, cp.height_cm, cp.weight_kg, cp.bmi, cp.fitness_goal,
+              tp.specialization, tp.experience_years, tp.bio
        FROM users u
        LEFT JOIN client_profiles cp ON u.id = cp.client_id
+       LEFT JOIN trainer_profiles tp ON u.id = tp.trainer_id
        WHERE u.id = ?`,
       [userId]
     );
@@ -252,8 +289,9 @@ const getMe = async (req, res, next) => {
       return res.json({
         user: {
           ...u,
-          role: (u.role || '').toLowerCase()
-        }
+          role: (u.role || '').toLowerCase(),
+          gym_id: u.gym_id || null,
+        },
       });
     }
 
@@ -272,12 +310,11 @@ const forgotPassword = async (req, res, next) => {
 
   res.json({
     message: 'If an account exists with this email, instructions to reset your password have been sent.',
-    reset_token: 'demo_reset_token_88912'
   });
 };
 
 const resetPassword = async (req, res, next) => {
-  const { email, token, new_password } = req.body;
+  const { email, new_password } = req.body;
   if (!new_password || new_password.length < 6) {
     return res.status(400).json({ message: 'Password must be at least 6 characters long' });
   }
@@ -287,7 +324,7 @@ const resetPassword = async (req, res, next) => {
     const hashedPassword = await bcrypt.hash(new_password, salt);
 
     if (email) {
-      await db.query('UPDATE users SET password_hash = ? WHERE LOWER(email) = ?', [hashedPassword, email.toLowerCase()]);
+      await db.query('UPDATE users SET password_hash = ? WHERE LOWER(TRIM(email)) = LOWER(TRIM(?))', [hashedPassword, email]);
     }
 
     res.json({ message: 'Password reset successfully. You may now log in with your new password.' });
@@ -297,7 +334,7 @@ const resetPassword = async (req, res, next) => {
 };
 
 const verifyEmail = async (req, res, next) => {
-  const { email, code } = req.body;
+  const { code } = req.body;
   if (!code || code.length !== 6) {
     return res.status(400).json({ message: 'Invalid 6-digit verification code' });
   }
@@ -342,5 +379,5 @@ module.exports = {
   forgotPassword,
   resetPassword,
   verifyEmail,
-  completeOnboarding
+  completeOnboarding,
 };

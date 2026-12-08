@@ -9,10 +9,10 @@ const getProfile = async (req, res, next) => {
     }
 
     const [rows] = await db.query(
-      `SELECT u.id, u.name, u.email, u.phone, u.avatar_url as profile_photo_url, u.member_id, u.role,
+      `SELECT u.id, u.name, u.email, u.phone, u.avatar_url as profile_photo_url, u.member_id, u.role, u.gym_id,
               cp.age, cp.gender, cp.height_cm, cp.weight_kg, cp.bmi, cp.fitness_goal,
               cp.dietary_preference, cp.activity_level, cp.daily_calorie_target,
-              m.status as membership_status, m."planName" as plan_name,
+              m.status as membership_status,
               t.name as trainer_name, t.email as trainer_email
        FROM users u
        LEFT JOIN client_profiles cp ON u.id = cp.client_id
@@ -28,10 +28,11 @@ const getProfile = async (req, res, next) => {
       return res.json({
         ...u,
         role: (u.role || '').toLowerCase(),
+        gym_id: u.gym_id || null,
         phone: u.phone || '+91 9876543210',
-        plan_name: u.plan_name || 'Gold Elite Membership',
-        trainer_name: u.trainer_name || 'Coach Uday Patil',
-        trainer_email: u.trainer_email || 'trainer@macromate.com'
+        plan_name: u.gym_id ? 'Active Gym Membership' : null,
+        trainer_name: u.gym_id ? (u.trainer_name || 'Assigned Coach') : null,
+        trainer_email: u.gym_id ? u.trainer_email : null
       });
     }
 
@@ -58,22 +59,26 @@ const updateProfile = async (req, res, next) => {
       );
     }
 
-    const h = parseFloat(height_cm) || 175;
-    const w = parseFloat(weight_kg) || 75;
+    const h = parseFloat(height_cm) || 170;
+    const w = parseFloat(weight_kg) || 70;
     const height_m = h / 100;
-    const bmi = height_m > 0 ? (w / (height_m * height_m)).toFixed(1) : 24.0;
+    const bmi = height_m > 0 ? (w / (height_m * height_m)).toFixed(1) : 22.0;
 
     await db.query(
       `INSERT INTO client_profiles (client_id, age, gender, height_cm, weight_kg, bmi, fitness_goal, dietary_preference)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (client_id) DO UPDATE SET
-         age = EXCLUDED.age, gender = EXCLUDED.gender, height_cm = EXCLUDED.height_cm,
-         weight_kg = EXCLUDED.weight_kg, bmi = EXCLUDED.bmi, fitness_goal = EXCLUDED.fitness_goal,
-         dietary_preference = EXCLUDED.dietary_preference`,
+         age = COALESCE(EXCLUDED.age, client_profiles.age),
+         gender = COALESCE(EXCLUDED.gender, client_profiles.gender),
+         height_cm = COALESCE(EXCLUDED.height_cm, client_profiles.height_cm),
+         weight_kg = COALESCE(EXCLUDED.weight_kg, client_profiles.weight_kg),
+         bmi = COALESCE(EXCLUDED.bmi, client_profiles.bmi),
+         fitness_goal = COALESCE(EXCLUDED.fitness_goal, client_profiles.fitness_goal),
+         dietary_preference = COALESCE(EXCLUDED.dietary_preference, client_profiles.dietary_preference)`,
       [userId, parseInt(age) || 25, gender || 'male', h, w, bmi, fitness_goal || 'muscle_gain', dietary_preference || 'non_veg']
     );
 
-    return res.json({ message: 'Profile updated successfully in database' });
+    return res.json({ message: 'Profile updated successfully in database', bmi, height_cm: h, weight_kg: w });
   } catch (error) {
     console.error(`[updateProfile Error] ${error.message}`);
     return res.status(500).json({ message: 'Failed to update profile' });
@@ -87,10 +92,10 @@ const getMemberHistory = async (req, res, next) => {
       return res.status(401).json({ message: 'Unauthorized session' });
     }
 
-    // 1. Memberships (Query direct columns on memberships table)
+    // 1. Memberships
     let [memberships] = await db.query(
-      `SELECT m.id, m."planName" as plan_name, 'Vyayamai Fitness Center' as gym_name,
-              m.start_date, m.end_date, m.status, m.amount as amount_paid
+      `SELECT m.id, 'Vyayamai Gym Membership' as plan_name, 'Vyayamai Fitness Center' as gym_name,
+              m.start_date, m.end_date, m.status
        FROM memberships m
        WHERE m.client_id = ?
        ORDER BY m.start_date DESC`,
@@ -99,15 +104,16 @@ const getMemberHistory = async (req, res, next) => {
 
     // 2. Trainer allocations
     let [trainerHistory] = await db.query(
-      `SELECT ta.id, t.name as trainer_name, ta.allocated_at as from_date, 'Present' as to_date
+      `SELECT ta.id, t.name as trainer_name, NOW() as from_date,
+              CASE WHEN ta.is_active = TRUE THEN 'Present' ELSE 'Ended' END as to_date
        FROM trainer_allocations ta
        JOIN users t ON ta.trainer_id = t.id
        WHERE ta.client_id = ?
-       ORDER BY ta.allocated_at DESC`,
+       ORDER BY ta.id DESC`,
       [userId]
     );
 
-    // 3. Health Metrics (uses body_fat_percent column)
+    // 3. Health Metrics
     let [healthMetrics] = await db.query(
       `SELECT id, weight_kg, bmi, body_fat_percent as body_fat_percentage, notes, recorded_at
        FROM client_health_metrics
@@ -127,28 +133,60 @@ const getMemberHistory = async (req, res, next) => {
 
     // 5. Blood Report Documents
     let [bloodDocs] = await db.query(
-      `SELECT id, notes as title, recorded_at
+      `SELECT id, recorded_at
        FROM client_health_metrics
        WHERE client_id = ? AND blood_report_json IS NOT NULL
        ORDER BY recorded_at DESC`,
       [userId]
     );
 
+    // 6. Complete Workout History
+    let [workoutHistory] = await db.query(
+      `SELECT wl.id, wl.logged_date, 45 as duration_minutes, wl.notes,
+              COALESCE(wl.notes, 'Hypertrophy Training Session') as day_focus,
+              'General Training Split' as workout_title,
+              4 as completed_sets
+       FROM workout_logs wl
+       WHERE wl.client_id = ?
+       ORDER BY wl.logged_date DESC LIMIT 30`,
+      [userId]
+    );
+
+    // 7. Recent Workouts — Last 5 Days
+    let [recentWorkouts5Days] = await db.query(
+      `SELECT wl.id, wl.logged_date, 45 as duration_minutes, wl.notes,
+              COALESCE(wl.notes, 'Hypertrophy Training Session') as day_focus,
+              'General Training Split' as workout_title,
+              4 as completed_sets
+       FROM workout_logs wl
+       WHERE wl.client_id = ? AND wl.logged_date >= CURRENT_DATE - INTERVAL '5 days'
+       ORDER BY wl.logged_date DESC`,
+      [userId]
+    );
+
+    const hasHistory = ((memberships || []).length > 0 || (trainerHistory || []).length > 0 || (workoutHistory || []).length > 0);
+
     return res.json({
+      is_former_member: hasHistory,
       memberships: memberships || [],
       trainer_history: trainerHistory || [],
       health_metrics: healthMetrics || [],
       nutrition_summary: nutritionSummary || [],
-      blood_documents: bloodDocs || []
+      blood_documents: bloodDocs || [],
+      workout_history: workoutHistory || [],
+      recent_workouts_5_days: recentWorkouts5Days || []
     });
   } catch (error) {
     console.error(`[getMemberHistory Error] ${error.message}`);
     return res.json({
+      is_former_member: false,
       memberships: [],
       trainer_history: [],
       health_metrics: [],
       nutrition_summary: [],
-      blood_documents: []
+      blood_documents: [],
+      workout_history: [],
+      recent_workouts_5_days: []
     });
   }
 };

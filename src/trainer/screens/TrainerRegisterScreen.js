@@ -1,5 +1,4 @@
-// src/trainer/screens/TrainerRegisterScreen.js
-import React, { useState } from 'react';
+import React, { useState, useContext } from 'react';
 import {
   View,
   Text,
@@ -10,289 +9,365 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  SafeAreaView,
 } from 'react-native';
-import Ionicons from 'react-native-vector-icons/Ionicons';
-import { colors } from '../theme/colors';
+import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import theme, { SIZES } from '../../constants/theme';
 import { registerUser } from '../../api/authApi';
+import { AuthContext } from '../../context/AuthContext';
 
 const TrainerRegisterScreen = ({ navigation }) => {
+  const { login } = useContext(AuthContext);
+
   const [step, setStep] = useState(1);
 
-  // Step 1: Personal Info
+  // Step 1: Personal Credentials
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Step 2: Professional Qualifications
-  const [title, setTitle] = useState('Certified Personal Trainer');
-  const [experience, setExperience] = useState('6');
+  // Step 2: Professional Profile
   const [specialization, setSpecialization] = useState('Hypertrophy & Fat Loss');
+  const [experience, setExperience] = useState('5');
+  const [bio, setBio] = useState('Certified Elite Coach specializing in strength & nutrition coaching');
 
-  // Step 3: Gym & Organization
-  const [gymName, setGymName] = useState('Zenith Fitness Center');
-  const [orgCode, setOrgCode] = useState('ZENITH-2026');
+  // Registration Result State
+  const [createdUser, setCreatedUser] = useState(null);
+  const [createdToken, setCreatedToken] = useState(null);
 
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
 
-  const validateStep = (currentStep) => {
-    setError('');
-    if (currentStep === 1) {
-      if (!name.trim() || !email.trim() || !password) {
-        setError('Please fill in all required fields');
-        return false;
-      }
-      if (!email.includes('@')) {
-        setError('Please enter a valid email address');
-        return false;
-      }
-      if (password.length < 6) {
-        setError('Password must be at least 6 characters');
-        return false;
-      }
-      if (password !== confirmPassword) {
-        setError('Passwords do not match');
-        return false;
-      }
+  const validateStep1 = () => {
+    setErrorMsg('');
+    const cleanName = name.trim();
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (!cleanName || !cleanEmail || !password) {
+      setErrorMsg('Please fill in all required account fields.');
+      return false;
+    }
+    if (!cleanEmail.includes('@')) {
+      setErrorMsg('Please enter a valid email address.');
+      return false;
+    }
+    if (password.length < 6) {
+      setErrorMsg('Password must be at least 6 characters long.');
+      return false;
+    }
+    if (password !== confirmPassword) {
+      setErrorMsg('Passwords do not match. Please re-enter.');
+      return false;
     }
     return true;
   };
 
-  const nextStep = () => {
-    if (validateStep(step)) {
-      setStep(prev => Math.min(prev + 1, 4));
-    }
-  };
-
-  const prevStep = () => {
-    setError('');
-    setStep(prev => Math.max(prev - 1, 1));
-  };
-
   const handleRegister = async () => {
+    setErrorMsg('');
+    if (!validateStep1()) return;
+
     setLoading(true);
-    setError('');
     try {
       const data = await registerUser({
         name: name.trim(),
-        email: email.trim(),
+        email: email.trim().toLowerCase(),
+        phone: phone.trim(),
         password,
-        role: 'trainer',
+        specialization,
+        experience_years: parseInt(experience) || 5,
+        bio: bio.trim(),
+        role: 'trainer'
       });
 
-      navigation.navigate('RegistrationSuccess', {
-        member_id: data.user.member_id,
-        name: data.user.name,
-        token: data.token,
-        user: data.user
-      });
+      if (data && data.user && data.user.member_id) {
+        setCreatedUser(data.user);
+        setCreatedToken(data.token);
+        setStep(3); // Registration success screen
+      } else {
+        setErrorMsg('Registration failed. Invalid response from server.');
+      }
     } catch (err) {
-      setError(err.message || 'Trainer registration failed');
+      setErrorMsg(err.message || 'Trainer registration failed. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
+  const handleStartCoaching = async () => {
+    if (createdToken && createdUser) {
+      await login(createdToken, createdUser);
+    } else {
+      navigation.navigate('TrainerLogin');
+    }
+  };
+
   return (
-    <KeyboardAvoidingView
-      style={[styles.container, { backgroundColor: colors.background }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.topBar}>
-          <TouchableOpacity style={styles.backBtn} onPress={step === 1 ? () => navigation.goBack() : prevStep}>
-            <Ionicons name="arrow-back" size={24} color={colors.accent} />
-            <Text style={[styles.backText, { color: colors.accent }]}>{step === 1 ? 'Login' : 'Back'}</Text>
-          </TouchableOpacity>
-          <Text style={[styles.stepText, { color: colors.textSecondary }]}>Step {step} of 4</Text>
-        </View>
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          {/* Header Bar */}
+          <View style={styles.topRow}>
+            <TouchableOpacity style={styles.backBtn} onPress={() => step === 1 ? navigation.goBack() : setStep(1)}>
+              <MaterialCommunityIcons name="arrow-left" size={22} color={theme.primary} />
+              <Text style={[styles.backBtnText, { color: theme.primary }]}>{step === 1 ? 'Back to Login' : 'Step 1'}</Text>
+            </TouchableOpacity>
 
-        <View style={styles.progressContainer}>
-          {[1, 2, 3, 4].map(s => (
-            <View
-              key={s}
-              style={[
-                styles.progressBar,
-                { backgroundColor: s <= step ? colors.accent : colors.border }
-              ]}
-            />
-          ))}
-        </View>
+            <View style={[styles.stepBadge, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
+              <Text style={[styles.stepBadgeText, { color: theme.primary }]}>STEP {step} OF 2</Text>
+            </View>
+          </View>
 
-        <Text style={[styles.header, { color: colors.accent }]}>
-          {step === 1 && 'Coach Credentials'}
-          {step === 2 && 'Qualifications'}
-          {step === 3 && 'Gym Affiliation'}
-          {step === 4 && 'Review Profile'}
-        </Text>
-        <Text style={[styles.subHeader, { color: colors.textSecondary }]}>
-          {step === 1 && 'Register your certified AI Trainer account'}
-          {step === 2 && 'Specify your fitness title & expertise'}
-          {step === 3 && 'Connect with your gym network'}
-          {step === 4 && 'Verify details before account creation'}
-        </Text>
-
-        <View style={styles.form}>
+          {/* STEP 1: PERSONAL CREDENTIALS */}
           {step === 1 && (
-            <>
-              <Text style={[styles.label, { color: colors.heading }]}>Full Name *</Text>
-              <TextInput
-                style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.heading }]}
-                placeholder="Coach Uday"
-                placeholderTextColor={colors.textMuted}
-                value={name}
-                onChangeText={setName}
-              />
+            <View>
+              <View style={styles.heroSection}>
+                <Text style={[styles.brandTitle, { color: theme.primary }]}>Vyayamai</Text>
+                <Text style={[styles.welcomeTitle, { color: theme.heading }]}>Register as Coach</Text>
+                <Text style={[styles.welcomeSub, { color: theme.textSecondary }]}>
+                  Create your independent Trainer account to obtain your permanent Trainer ID (`VT-2026-TXXXX`).
+                </Text>
+              </View>
 
-              <Text style={[styles.label, { color: colors.heading }]}>Email Address *</Text>
-              <TextInput
-                style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.heading }]}
-                placeholder="uday@macromate.com"
-                placeholderTextColor={colors.textMuted}
-                value={email}
-                onChangeText={setEmail}
-                autoCapitalize="none"
-                keyboardType="email-address"
-              />
+              <View style={[styles.formCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                {errorMsg ? (
+                  <View style={[styles.errorBox, { backgroundColor: theme.error + '1A', borderColor: theme.error }]}>
+                    <MaterialCommunityIcons name="alert-circle-outline" size={20} color={theme.error} />
+                    <Text style={[styles.errorText, { color: theme.error }]}>{errorMsg}</Text>
+                  </View>
+                ) : null}
 
-              <Text style={[styles.label, { color: colors.heading }]}>Password *</Text>
-              <View style={styles.passwordWrapper}>
-                <TextInput
-                  style={[styles.input, { flex: 1, backgroundColor: colors.surface, borderColor: colors.border, color: colors.heading }]}
-                  placeholder="••••••••"
-                  placeholderTextColor={colors.textMuted}
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry={!showPassword}
-                />
-                <TouchableOpacity style={styles.eyeIcon} onPress={() => setShowPassword(!showPassword)}>
-                  <Ionicons name={showPassword ? 'eye-off' : 'eye'} size={20} color={colors.textSecondary} />
+                {/* Name */}
+                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>FULL NAME</Text>
+                <View style={[styles.inputWrapper, { backgroundColor: theme.background, borderColor: theme.border }]}>
+                  <MaterialCommunityIcons name="account-outline" size={20} color={theme.muted} style={styles.inputIcon} />
+                  <TextInput
+                    style={[styles.input, { color: theme.textPrimary }]}
+                    placeholder="Coach Vikram Sharma"
+                    placeholderTextColor={theme.muted}
+                    value={name}
+                    onChangeText={setName}
+                  />
+                </View>
+
+                {/* Email */}
+                <Text style={[styles.inputLabel, { color: theme.textSecondary, marginTop: 14 }]}>EMAIL ADDRESS</Text>
+                <View style={[styles.inputWrapper, { backgroundColor: theme.background, borderColor: theme.border }]}>
+                  <MaterialCommunityIcons name="email-outline" size={20} color={theme.muted} style={styles.inputIcon} />
+                  <TextInput
+                    style={[styles.input, { color: theme.textPrimary }]}
+                    placeholder="vikram@vyayamai.com"
+                    placeholderTextColor={theme.muted}
+                    value={email}
+                    onChangeText={setEmail}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                  />
+                </View>
+
+                {/* Phone */}
+                <Text style={[styles.inputLabel, { color: theme.textSecondary, marginTop: 14 }]}>PHONE NUMBER</Text>
+                <View style={[styles.inputWrapper, { backgroundColor: theme.background, borderColor: theme.border }]}>
+                  <MaterialCommunityIcons name="phone-outline" size={20} color={theme.muted} style={styles.inputIcon} />
+                  <TextInput
+                    style={[styles.input, { color: theme.textPrimary }]}
+                    placeholder="+91 98765 43210"
+                    placeholderTextColor={theme.muted}
+                    value={phone}
+                    onChangeText={setPhone}
+                    keyboardType="phone-pad"
+                  />
+                </View>
+
+                {/* Password */}
+                <Text style={[styles.inputLabel, { color: theme.textSecondary, marginTop: 14 }]}>PASSWORD</Text>
+                <View style={[styles.inputWrapper, { backgroundColor: theme.background, borderColor: theme.border }]}>
+                  <MaterialCommunityIcons name="lock-outline" size={20} color={theme.muted} style={styles.inputIcon} />
+                  <TextInput
+                    style={[styles.input, { color: theme.textPrimary }]}
+                    placeholder="At least 6 characters"
+                    placeholderTextColor={theme.muted}
+                    value={password}
+                    onChangeText={setPassword}
+                    secureTextEntry={!showPassword}
+                  />
+                  <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
+                    <MaterialCommunityIcons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={theme.muted} />
+                  </TouchableOpacity>
+                </View>
+
+                {/* Confirm Password */}
+                <Text style={[styles.inputLabel, { color: theme.textSecondary, marginTop: 14 }]}>CONFIRM PASSWORD</Text>
+                <View style={[styles.inputWrapper, { backgroundColor: theme.background, borderColor: theme.border }]}>
+                  <MaterialCommunityIcons name="lock-check-outline" size={20} color={theme.muted} style={styles.inputIcon} />
+                  <TextInput
+                    style={[styles.input, { color: theme.textPrimary }]}
+                    placeholder="Re-enter password"
+                    placeholderTextColor={theme.muted}
+                    value={confirmPassword}
+                    onChangeText={setConfirmPassword}
+                    secureTextEntry={!showPassword}
+                  />
+                </View>
+
+                {/* Continue Step 2 Button */}
+                <TouchableOpacity
+                  style={[styles.submitBtn, { backgroundColor: theme.primary, marginTop: 24 }]}
+                  onPress={() => {
+                    if (validateStep1()) setStep(2);
+                  }}
+                  activeOpacity={0.88}
+                >
+                  <Text style={[styles.submitBtnText, { color: theme.onPrimary }]}>Next: Professional Profile</Text>
+                  <MaterialCommunityIcons name="arrow-right" size={20} color={theme.onPrimary} />
                 </TouchableOpacity>
-              </View>
-
-              <Text style={[styles.label, { color: colors.heading }]}>Confirm Password *</Text>
-              <TextInput
-                style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.heading }]}
-                placeholder="••••••••"
-                placeholderTextColor={colors.textMuted}
-                value={confirmPassword}
-                onChangeText={setConfirmPassword}
-                secureTextEntry={!showPassword}
-              />
-            </>
-          )}
-
-          {step === 2 && (
-            <>
-              <Text style={[styles.label, { color: colors.heading }]}>Professional Title</Text>
-              <TextInput
-                style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.heading }]}
-                value={title}
-                onChangeText={setTitle}
-              />
-
-              <Text style={[styles.label, { color: colors.heading }]}>Years of Experience</Text>
-              <TextInput
-                style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.heading }]}
-                value={experience}
-                onChangeText={setExperience}
-                keyboardType="numeric"
-              />
-
-              <Text style={[styles.label, { color: colors.heading }]}>Specialization</Text>
-              <TextInput
-                style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.heading }]}
-                value={specialization}
-                onChangeText={setSpecialization}
-              />
-            </>
-          )}
-
-          {step === 3 && (
-            <>
-              <Text style={[styles.label, { color: colors.heading }]}>Gym / Center Name</Text>
-              <TextInput
-                style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.heading }]}
-                value={gymName}
-                onChangeText={setGymName}
-              />
-
-              <Text style={[styles.label, { color: colors.heading }]}>Organization Code</Text>
-              <TextInput
-                style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.heading }]}
-                value={orgCode}
-                onChangeText={setOrgCode}
-              />
-            </>
-          )}
-
-          {step === 4 && (
-            <View style={[styles.reviewCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <View style={styles.reviewRow}>
-                <Text style={[styles.reviewLabel, { color: colors.textSecondary }]}>Coach Name:</Text>
-                <Text style={[styles.reviewVal, { color: colors.heading }]}>{name}</Text>
-              </View>
-              <View style={styles.reviewRow}>
-                <Text style={[styles.reviewLabel, { color: colors.textSecondary }]}>Email:</Text>
-                <Text style={[styles.reviewVal, { color: colors.heading }]}>{email}</Text>
-              </View>
-              <View style={styles.reviewRow}>
-                <Text style={[styles.reviewLabel, { color: colors.textSecondary }]}>Title:</Text>
-                <Text style={[styles.reviewVal, { color: colors.accent }]}>{title} ({experience} yrs)</Text>
-              </View>
-              <View style={styles.reviewRow}>
-                <Text style={[styles.reviewLabel, { color: colors.textSecondary }]}>Gym:</Text>
-                <Text style={[styles.reviewVal, { color: colors.heading }]}>{gymName}</Text>
               </View>
             </View>
           )}
 
-          {error ? <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text> : null}
+          {/* STEP 2: PROFESSIONAL QUALIFICATIONS */}
+          {step === 2 && (
+            <View>
+              <View style={styles.heroSection}>
+                <Text style={[styles.brandTitle, { color: theme.primary }]}>Step 2 of 2</Text>
+                <Text style={[styles.welcomeTitle, { color: theme.heading }]}>Coaching Qualifications</Text>
+                <Text style={[styles.welcomeSub, { color: theme.textSecondary }]}>
+                  Highlight your specialization and experience for gym recruitment and client discovery.
+                </Text>
+              </View>
 
-          {step < 4 ? (
-            <TouchableOpacity style={[styles.button, { backgroundColor: colors.accent }]} onPress={nextStep}>
-              <Text style={[styles.buttonText, { color: colors.onPrimary }]}>Continue</Text>
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity style={[styles.button, { backgroundColor: colors.accent }]} onPress={handleRegister} disabled={loading}>
-              {loading ? (
-                <ActivityIndicator color={colors.onPrimary} />
-              ) : (
-                <Text style={[styles.buttonText, { color: colors.onPrimary }]}>Complete Trainer Registration</Text>
-              )}
-            </TouchableOpacity>
+              <View style={[styles.formCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                {errorMsg ? (
+                  <View style={[styles.errorBox, { backgroundColor: theme.error + '1A', borderColor: theme.error }]}>
+                    <MaterialCommunityIcons name="alert-circle-outline" size={20} color={theme.error} />
+                    <Text style={[styles.errorText, { color: theme.error }]}>{errorMsg}</Text>
+                  </View>
+                ) : null}
+
+                {/* Specialization */}
+                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>PRIMARY SPECIALIZATION</Text>
+                <View style={[styles.inputWrapper, { backgroundColor: theme.background, borderColor: theme.border }]}>
+                  <MaterialCommunityIcons name="trophy-outline" size={20} color={theme.muted} style={styles.inputIcon} />
+                  <TextInput
+                    style={[styles.input, { color: theme.textPrimary }]}
+                    placeholder="e.g. Hypertrophy, Powerlifting & Fat Loss"
+                    placeholderTextColor={theme.muted}
+                    value={specialization}
+                    onChangeText={setSpecialization}
+                  />
+                </View>
+
+                {/* Experience Years */}
+                <Text style={[styles.inputLabel, { color: theme.textSecondary, marginTop: 14 }]}>EXPERIENCE (YEARS)</Text>
+                <View style={[styles.inputWrapper, { backgroundColor: theme.background, borderColor: theme.border }]}>
+                  <MaterialCommunityIcons name="star-outline" size={20} color={theme.muted} style={styles.inputIcon} />
+                  <TextInput
+                    style={[styles.input, { color: theme.textPrimary }]}
+                    placeholder="5"
+                    placeholderTextColor={theme.muted}
+                    value={experience}
+                    onChangeText={setExperience}
+                    keyboardType="numeric"
+                  />
+                </View>
+
+                {/* Bio */}
+                <Text style={[styles.inputLabel, { color: theme.textSecondary, marginTop: 14 }]}>COACH BIO & PHILOSOPHY</Text>
+                <View style={[styles.inputWrapper, { backgroundColor: theme.background, borderColor: theme.border, height: 80, alignItems: 'flex-start', paddingTop: 10 }]}>
+                  <TextInput
+                    style={[styles.input, { color: theme.textPrimary, textAlignVertical: 'top' }]}
+                    placeholder="Describe your coaching philosophy and experience..."
+                    placeholderTextColor={theme.muted}
+                    value={bio}
+                    onChangeText={setBio}
+                    multiline
+                  />
+                </View>
+
+                {/* Final Register Button */}
+                <TouchableOpacity
+                  style={[styles.submitBtn, { backgroundColor: theme.primary, marginTop: 24 }, loading && { opacity: 0.7 }]}
+                  onPress={handleRegister}
+                  disabled={loading}
+                  activeOpacity={0.88}
+                >
+                  {loading ? (
+                    <ActivityIndicator color={theme.onPrimary} />
+                  ) : (
+                    <>
+                      <Text style={[styles.submitBtnText, { color: theme.onPrimary }]}>Complete Registration</Text>
+                      <MaterialCommunityIcons name="check-circle-outline" size={20} color={theme.onPrimary} />
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
           )}
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+
+          {/* STEP 3: REGISTRATION SUCCESS STATE */}
+          {step === 3 && createdUser && (
+            <View style={styles.successContainer}>
+              <MaterialCommunityIcons name="check-circle" size={72} color={theme.success} />
+              <Text style={[styles.successTitle, { color: theme.heading }]}>Coach Profile Created! 🎉</Text>
+              <Text style={[styles.successSub, { color: theme.textSecondary }]}>
+                Welcome to Vyayamai. Your permanent Trainer ID has been generated server-side and assigned to your account.
+              </Text>
+
+              <View style={[styles.idCard, { backgroundColor: theme.surface, borderColor: theme.primary }]}>
+                <Text style={[styles.idLabel, { color: theme.textSecondary }]}>YOUR PERMANENT TRAINER ID</Text>
+                <Text style={[styles.idValue, { color: theme.primary }]}>{createdUser.member_id}</Text>
+                <Text style={[styles.idNote, { color: theme.textSecondary }]}>
+                  Share this Trainer ID with your Gym Owner to link your profile to your gym workspace.
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                style={[styles.submitBtn, { backgroundColor: theme.primary, width: '100%' }]}
+                onPress={handleStartCoaching}
+                activeOpacity={0.88}
+              >
+                <Text style={[styles.submitBtnText, { color: theme.onPrimary }]}>Enter Trainer Workspace</Text>
+                <MaterialCommunityIcons name="arrow-right" size={20} color={theme.onPrimary} />
+              </TouchableOpacity>
+            </View>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { padding: 24, paddingTop: 50, flexGrow: 1, justifyContent: 'center' },
-  topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  scrollContent: { padding: SIZES.padding, paddingTop: 20, flexGrow: 1, justifyContent: 'center' },
+  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
   backBtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  backText: { fontSize: 14, fontWeight: 'bold' },
-  stepText: { fontSize: 12, fontWeight: 'bold' },
-  progressContainer: { flexDirection: 'row', gap: 8, marginBottom: 24 },
-  progressBar: { flex: 1, height: 4, borderRadius: 2 },
-  header: { fontSize: 28, fontWeight: 'bold' },
-  subHeader: { fontSize: 14, marginBottom: 28 },
-  form: { gap: 14 },
-  label: { fontSize: 11, fontWeight: 'bold', textTransform: 'uppercase' },
-  input: { height: 50, borderWidth: 1, borderRadius: 12, paddingHorizontal: 16, fontSize: 15 },
-  passwordWrapper: { flexDirection: 'row', alignItems: 'center' },
-  eyeIcon: { position: 'absolute', right: 16 },
-  reviewCard: { padding: 20, borderRadius: 16, borderWidth: 1, gap: 12 },
-  reviewRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  reviewLabel: { fontSize: 14 },
-  reviewVal: { fontSize: 14, fontWeight: 'bold' },
-  errorText: { fontSize: 14, textAlign: 'center' },
-  button: { height: 54, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginTop: 16 },
-  buttonText: { fontSize: 18, fontWeight: 'bold' },
+  backBtnText: { fontSize: 13, fontWeight: 'bold' },
+  stepBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, borderWidth: 1 },
+  stepBadgeText: { fontSize: 10, fontWeight: 'bold', letterSpacing: 0.5 },
+  heroSection: { marginBottom: 24 },
+  brandTitle: { fontSize: 12, fontWeight: 'bold', letterSpacing: 1, textTransform: 'uppercase' },
+  welcomeTitle: { fontSize: 28, fontWeight: 'bold', marginTop: 4 },
+  welcomeSub: { fontSize: 14, lineHeight: 20, marginTop: 6 },
+  formCard: { padding: 20, borderRadius: 24, borderWidth: 1, marginBottom: 24 },
+  errorBox: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, borderWidth: 1, marginBottom: 16 },
+  errorText: { fontSize: 13, flex: 1, fontWeight: '500' },
+  inputLabel: { fontSize: 10, fontWeight: 'bold', letterSpacing: 1 },
+  inputWrapper: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 14, height: 52, paddingHorizontal: 14, marginTop: 8 },
+  inputIcon: { marginRight: 10 },
+  input: { flex: 1, fontSize: 15 },
+  eyeBtn: { padding: 6 },
+  submitBtn: { height: 52, borderRadius: 14, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  submitBtnText: { fontSize: 16, fontWeight: 'bold' },
+  successContainer: { alignItems: 'center', paddingVertical: 30 },
+  successTitle: { fontSize: 24, fontWeight: 'bold', marginTop: 16, textAlign: 'center' },
+  successSub: { fontSize: 14, lineHeight: 20, textAlign: 'center', marginTop: 8, marginBottom: 24 },
+  idCard: { width: '100%', padding: 20, borderRadius: 20, borderWidth: 1.5, alignItems: 'center', marginBottom: 28 },
+  idLabel: { fontSize: 10, fontWeight: 'bold', letterSpacing: 1, marginBottom: 4 },
+  idValue: { fontSize: 24, fontWeight: 'bold', letterSpacing: 1 },
+  idNote: { fontSize: 12, textAlign: 'center', marginTop: 10, lineHeight: 18 }
 });
 
 export default TrainerRegisterScreen;

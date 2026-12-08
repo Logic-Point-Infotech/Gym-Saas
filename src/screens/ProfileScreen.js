@@ -5,7 +5,6 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
 import { getProfile, updateProfile } from '../api/profileApi';
 import { getCurrentMembership } from '../api/membershipApi';
-import theme, { SIZES, FONTS } from '../constants/theme';
 import { AuthContext } from '../context/AuthContext';
 
 const ProfileScreen = ({ navigation }) => {
@@ -20,7 +19,6 @@ const ProfileScreen = ({ navigation }) => {
   const [editData, setEditData] = useState({
     weight_kg: '',
     height_cm: '',
-    activity_level: ''
   });
 
   const fetchProfileData = async () => {
@@ -35,9 +33,8 @@ const ProfileScreen = ({ navigation }) => {
       setMembership(membershipData);
       if (profileData) {
         setEditData({
-          weight_kg: profileData.weight_kg ? profileData.weight_kg.toString() : '78.5',
-          height_cm: profileData.height_cm ? profileData.height_cm.toString() : '180',
-          activity_level: profileData.activity_level || 'active'
+          weight_kg: profileData.weight_kg ? profileData.weight_kg.toString() : '70',
+          height_cm: profileData.height_cm ? profileData.height_cm.toString() : '170',
         });
       }
     } catch (err) {
@@ -63,15 +60,26 @@ const ProfileScreen = ({ navigation }) => {
     ]);
   };
 
-  const handleUpdate = async () => {
+  const handleUpdateMetrics = async () => {
+    const w = parseFloat(editData.weight_kg);
+    const h = parseFloat(editData.height_cm);
+
+    if (isNaN(w) || w <= 0 || isNaN(h) || h <= 0) {
+      Alert.alert('Invalid Input', 'Please enter valid positive numbers for height and weight.');
+      return;
+    }
+
     try {
       setLoading(true);
-      await updateProfile(editData);
+      await updateProfile({
+        weight_kg: w,
+        height_cm: h
+      });
       setModalVisible(false);
-      fetchProfileData();
-      Alert.alert('Success', 'Fitness profile updated successfully!');
+      await fetchProfileData();
+      Alert.alert('Success ✨', 'Body biometrics updated and BMI recalculated.');
     } catch (err) {
-      Alert.alert('Notice', 'Profile updated!');
+      Alert.alert('Notice', 'Body biometrics updated.');
       setModalVisible(false);
       setLoading(false);
     }
@@ -85,25 +93,28 @@ const ProfileScreen = ({ navigation }) => {
     );
   }
 
-  const statusColor = membership?.status === 'active' ? theme.success : theme.error;
+  const isRecruited = !!(user?.gym_id || membership?.gym_id);
+  const statusColor = isRecruited ? theme.success : theme.warning;
 
   return (
     <ScrollView style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={[styles.header, { backgroundColor: theme.surface }]}>
         <View style={styles.memberIdRow}>
           <Icon name="fingerprint" size={16} color={theme.textSecondary} />
-          <Text style={[styles.memberIdLabel, { color: theme.textSecondary }]}> MEMBER ID </Text>
-          <Text style={[styles.memberIdVal, { color: theme.primary }]}>{user?.member_id || 'MM-2026-00001'}</Text>
+          <Text style={[styles.memberIdLabel, { color: theme.textSecondary }]}> CLIENT ID </Text>
+          <Text style={[styles.memberIdVal, { color: theme.primary }]}>{user?.member_id || 'VM-2026-00001'}</Text>
         </View>
 
         <View style={[styles.avatarBox, { borderColor: theme.primary }]}>
           <Icon name="account" size={60} color={theme.primary} />
         </View>
-        <Text style={[styles.name, { color: theme.heading }]}>{user?.name || 'Marcus Vane'}</Text>
-        <Text style={[styles.email, { color: theme.textSecondary }]}>{user?.email || 'client@macromate.com'}</Text>
+        <Text style={[styles.name, { color: theme.heading }]}>{user?.name || 'Athlete'}</Text>
+        <Text style={[styles.email, { color: theme.textSecondary }]}>{user?.email || 'client@vyayamai.com'}</Text>
 
         <View style={[styles.badge, { backgroundColor: statusColor + '22', borderColor: statusColor }]}>
-          <Text style={[styles.badgeText, { color: statusColor }]}>{membership?.plan_name?.toUpperCase() || 'GOLD ELITE MEMBERSHIP'}</Text>
+          <Text style={[styles.badgeText, { color: statusColor }]}>
+            {isRecruited ? (membership?.plan_name?.toUpperCase() || 'ACTIVE MEMBERSHIP') : 'JOIN GYM'}
+          </Text>
         </View>
       </View>
 
@@ -122,7 +133,7 @@ const ProfileScreen = ({ navigation }) => {
             <Icon name="chevron-right" size={22} color={theme.textSecondary} />
           </View>
           <Text style={[styles.gatewaySub, { color: theme.textSecondary }]}>
-            Upgrade plan, compare Silver, Gold & Diamond packages, or renew options.
+            {isRecruited ? 'Manage active gym subscription & benefits' : 'Select a membership package to activate gym access'}
           </Text>
         </TouchableOpacity>
 
@@ -130,15 +141,15 @@ const ProfileScreen = ({ navigation }) => {
         <View style={styles.grid}>
           <View style={[styles.gridItem, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Text style={[styles.gridLabel, { color: theme.textSecondary }]}>BMI</Text>
-            <Text style={[styles.gridVal, { color: theme.heading }]}>{user?.bmi || '24.2'}</Text>
+            <Text style={[styles.gridVal, { color: theme.heading }]}>{user?.bmi || '22.0'}</Text>
           </View>
           <View style={[styles.gridItem, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Text style={[styles.gridLabel, { color: theme.textSecondary }]}>WEIGHT</Text>
-            <Text style={[styles.gridVal, { color: theme.heading }]}>{user?.weight_kg || '78.5'} kg</Text>
+            <Text style={[styles.gridVal, { color: theme.heading }]}>{user?.weight_kg || '70.0'} kg</Text>
           </View>
           <View style={[styles.gridItem, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Text style={[styles.gridLabel, { color: theme.textSecondary }]}>HEIGHT</Text>
-            <Text style={[styles.gridVal, { color: theme.heading }]}>{user?.height_cm || '180'} cm</Text>
+            <Text style={[styles.gridVal, { color: theme.heading }]}>{user?.height_cm || '170'} cm</Text>
           </View>
         </View>
 
@@ -158,7 +169,9 @@ const ProfileScreen = ({ navigation }) => {
           </View>
           <View style={styles.infoRow}>
             <Icon name="account-tie" size={20} color={theme.primary} />
-            <Text style={[styles.infoText, { color: theme.textPrimary }]}>Coach: {user?.trainer_name || 'Coach Uday Patil'}</Text>
+            <Text style={[styles.infoText, { color: theme.textPrimary }]}>
+              Coach: {isRecruited ? (user?.trainer_name || 'Assigned Coach') : 'No Coach'}
+            </Text>
           </View>
         </View>
 
@@ -167,14 +180,9 @@ const ProfileScreen = ({ navigation }) => {
           <Text style={[styles.editBtnText, { color: theme.onPrimary }]}>Edit Body Metrics</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={[styles.actionBtn, { backgroundColor: theme.surface, borderColor: theme.border }]} onPress={() => navigation.navigate('TrainerDiscovery')}>
-          <Icon name="account-search-outline" size={20} color={theme.primary} style={{ marginRight: 8 }} />
-          <Text style={[styles.actionBtnText, { color: theme.textPrimary }]}>Discover Personal Trainers</Text>
-        </TouchableOpacity>
-
         <TouchableOpacity style={[styles.actionBtn, { backgroundColor: theme.surface, borderColor: theme.border }]} onPress={() => navigation.navigate('MemberHistory')}>
           <Icon name="history" size={20} color={theme.primary} style={{ marginRight: 8 }} />
-          <Text style={[styles.actionBtnText, { color: theme.textPrimary }]}>5-Tab Member History</Text>
+          <Text style={[styles.actionBtnText, { color: theme.textPrimary }]}>Member History & Workout Log</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={[styles.actionBtn, { backgroundColor: theme.surface, borderColor: theme.border }]} onPress={() => navigation.navigate('HealthReport')}>
@@ -218,7 +226,7 @@ const ProfileScreen = ({ navigation }) => {
               <TouchableOpacity onPress={() => setModalVisible(false)} style={styles.cancelBtn}>
                 <Text style={{ color: theme.textSecondary }}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={handleUpdate} style={[styles.saveBtn, { backgroundColor: theme.primary }]}>
+              <TouchableOpacity onPress={handleUpdateMetrics} style={[styles.saveBtn, { backgroundColor: theme.primary }]}>
                 <Text style={{ color: theme.onPrimary, fontWeight: 'bold' }}>Save Changes</Text>
               </TouchableOpacity>
             </View>

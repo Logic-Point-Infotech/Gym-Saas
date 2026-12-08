@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
-import { SIZES, FONTS } from '../constants/theme';
+import { SIZES } from '../constants/theme';
 import { uploadBloodReport, logHealthMetrics } from '../api/healthApi';
 import { launchImageLibrary } from 'react-native-image-picker';
 
@@ -122,25 +122,13 @@ const BloodReportScreen = ({ navigation }) => {
         const asset = result.assets[0];
         setSelectedFile({
           uri: asset.uri,
-          name: asset.fileName || 'blood_report_2026.jpg',
+          name: asset.fileName || 'blood_report_document.jpg',
           type: asset.type || 'image/jpeg'
-        });
-        setUploadSuccess(false);
-      } else {
-        setSelectedFile({
-          uri: 'file://simulated_blood_report.pdf',
-          name: 'Annual_Blood_Report_2026.pdf',
-          type: 'application/pdf'
         });
         setUploadSuccess(false);
       }
     } catch (err) {
-      setSelectedFile({
-        uri: 'file://simulated_blood_report.pdf',
-        name: 'Annual_Blood_Report_2026.pdf',
-        type: 'application/pdf'
-      });
-      setUploadSuccess(false);
+      console.warn('[Document Selection Error]', err.message);
     }
   };
 
@@ -251,7 +239,7 @@ const BloodReportScreen = ({ navigation }) => {
           ) : (
             <View style={styles.placeholderInfo}>
               <MaterialCommunityIcons name="file-upload-outline" size={48} color={theme.muted} />
-              <Text style={[styles.uploadText, { color: theme.textSecondary }]}>Tap to select Blood Report PDF / Image</Text>
+              <Text style={[styles.uploadText, { color: theme.textSecondary }]}>Tap to select Blood Report Document</Text>
             </View>
           )}
         </TouchableOpacity>

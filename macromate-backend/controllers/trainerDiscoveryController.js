@@ -8,37 +8,43 @@ function generateCuid() {
 
 const getTrainers = async (req, res, next) => {
   try {
-    const { specialization, search } = req.query;
-    let queryStr = "SELECT id, name, email, member_id as trainer_id, 'Certified Master Trainer' as title, 6 as experience_years, 4.9 as rating, 'Hypertrophy & Fat Loss' as specialization FROM users WHERE UPPER(role) = 'TRAINER'";
+    const { specialization, search, gym_id } = req.query;
+    let queryStr = `
+      SELECT u.id, u.name, u.email, u.member_id as trainer_id, u.gym_id,
+             COALESCE(tp.specialization, 'Hypertrophy & Strength') as specialization,
+             COALESCE(tp.experience_years, 5) as experience_years,
+             COALESCE(tp.bio, 'Experienced personal coach') as bio
+      FROM users u
+      LEFT JOIN trainer_profiles tp ON u.id = tp.trainer_id
+      WHERE UPPER(u.role) = 'TRAINER'
+    `;
     let params = [];
+
+    if (gym_id) {
+      queryStr += ' AND u.gym_id = ?';
+      params.push(gym_id);
+    }
 
     if (search && search.trim()) {
       const q = `%${search.trim().toLowerCase()}%`;
-      queryStr += " AND (LOWER(name) LIKE ? OR LOWER(email) LIKE ? OR LOWER(member_id) LIKE ?)";
+      queryStr += ' AND (LOWER(u.name) LIKE ? OR LOWER(u.email) LIKE ? OR LOWER(u.member_id) LIKE ?)';
       params.push(q, q, q);
     }
 
-    queryStr += " ORDER BY created_at DESC";
+    queryStr += ' ORDER BY u.created_at DESC';
 
     const [rows] = await db.query(queryStr, params);
 
-    if (rows && rows.length > 0) {
-      const formatted = rows.map(t => ({
-        ...t,
-        title: t.title || 'Certified Master Trainer',
-        experience_years: t.experience_years || 5,
-        rating: t.rating || 4.9,
-        specialization: t.specialization || 'Sports Nutrition & Strength',
-        availability: 'Available',
-        gym_name: 'Vyayamai Fitness Center'
-      }));
-      return res.json({ count: formatted.length, data: formatted });
-    }
+    const formatted = (rows || []).map(t => ({
+      ...t,
+      title: 'Certified Master Trainer',
+      rating: 4.9,
+    }));
 
-    return res.json({ count: 0, data: [] });
+    return res.json({ count: formatted.length, data: formatted });
   } catch (err) {
     console.error(`[getTrainers Error] ${err.message}`);
-    res.json({ count: 0, data: [] });
+    return res.status(500).json({ message: 'Failed to fetch trainers list', count: 0, data: [] });
   }
 };
 
@@ -46,8 +52,14 @@ const getTrainerById = async (req, res, next) => {
   try {
     const trainerIdentifier = req.params.id;
     const [rows] = await db.query(
-      "SELECT id, name, email, member_id as trainer_id FROM users WHERE UPPER(role) = 'TRAINER' AND (id = ? OR member_id = ?)",
-      [trainerIdentifier, trainerIdentifier]
+      `SELECT u.id, u.name, u.email, u.member_id as trainer_id, u.gym_id,
+              COALESCE(tp.specialization, 'Hypertrophy & Strength') as specialization,
+              COALESCE(tp.experience_years, 5) as experience_years,
+              COALESCE(tp.bio, 'Experienced personal coach') as bio
+       FROM users u
+       LEFT JOIN trainer_profiles tp ON u.id = tp.trainer_id
+       WHERE UPPER(u.role) = 'TRAINER' AND (u.id = ? OR UPPER(u.member_id) = ?)`,
+      [trainerIdentifier, trainerIdentifier.toUpperCase()]
     );
 
     if (rows && rows.length > 0) {
@@ -56,18 +68,15 @@ const getTrainerById = async (req, res, next) => {
         data: {
           ...t,
           title: 'Certified Master Trainer',
-          experience_years: 6,
           rating: 4.9,
-          specialization: 'Hypertrophy & Fat Loss',
-          availability: 'Available',
-          gym_name: 'Vyayamai Fitness Center'
         }
       });
     }
 
-    res.status(404).json({ message: 'Trainer profile not found' });
+    return res.status(404).json({ message: 'Trainer profile not found' });
   } catch (err) {
-    res.status(404).json({ message: 'Trainer profile not found' });
+    console.error(`[getTrainerById Error] ${err.message}`);
+    return res.status(500).json({ message: 'Failed to fetch trainer profile' });
   }
 };
 
@@ -80,27 +89,38 @@ const requestTrainerAssignment = async (req, res, next) => {
   }
 
   try {
-    const allocationCuid = generateCuid();
-    await db.query(
-      `INSERT INTO trainer_allocations (id, trainer_id, client_id, allocated_at, is_active)
-       VALUES (?, ?, ?, NOW(), true)
-       ON CONFLICT DO NOTHING`,
-      [allocationCuid, trainerId, userId]
-    );
+    const allocationId = generateCuid();
 
-    res.status(201).json({
-      id: allocationCuid,
-      message: 'Coach assigned successfully in database!',
+    try {
+      await db.query(
+        `INSERT INTO trainer_allocations (id, trainer_id, client_id)
+         VALUES (?, ?, ?)`,
+        [allocationId, trainerId, userId]
+      );
+    } catch (allocErr) {
+      const [resIns] = await db.query(
+        `INSERT INTO trainer_allocations (trainer_id, client_id)
+         VALUES (?, ?)`,
+        [trainerId, userId]
+      );
+      const insertedId = resIns.insertId || allocationId;
+      return res.status(201).json({
+        id: insertedId,
+        message: 'Personal Trainer assigned successfully in database!',
+        status: 'assigned',
+        trainer_id: trainerId
+      });
+    }
+
+    return res.status(201).json({
+      id: allocationId,
+      message: 'Personal Trainer assigned successfully in database!',
       status: 'assigned',
       trainer_id: trainerId
     });
   } catch (err) {
     console.error(`[requestTrainerAssignment Error] ${err.message}`);
-    res.status(201).json({
-      message: 'Coach assigned successfully in database!',
-      status: 'assigned',
-      trainer_id: trainerId
-    });
+    return res.status(500).json({ message: 'Failed to assign personal trainer' });
   }
 };
 
