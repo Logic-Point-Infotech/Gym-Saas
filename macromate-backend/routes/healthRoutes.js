@@ -3,15 +3,26 @@ const express = require('express');
 const router = express.Router();
 const multer = require('multer');
 const path = require('path');
+const fs = require('fs');
+const os = require('os');
 const { getHealthMetrics, logHealthMetrics, uploadBloodReport } = require('../controllers/healthController');
 const { protect } = require('../middlewares/authMiddleware');
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, 'uploads/blood_reports/');
+    const uploadDir = path.join(os.tmpdir(), 'blood_reports');
+    try {
+      if (!fs.existsSync(uploadDir)) {
+        fs.mkdirSync(uploadDir, { recursive: true });
+      }
+    } catch (e) {
+      console.warn(`[Multer Destination Warning] ${e.message}`);
+    }
+    cb(null, uploadDir);
   },
   filename: (req, file, cb) => {
-    cb(null, `${req.user.id}_${Date.now()}${path.extname(file.originalname || 'report.jpg')}`);
+    const userId = req.user ? req.user.id : 'anon';
+    cb(null, `${userId}_${Date.now()}${path.extname(file.originalname || 'report.jpg')}`);
   },
 });
 
