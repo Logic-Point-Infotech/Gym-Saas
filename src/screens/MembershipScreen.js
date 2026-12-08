@@ -17,7 +17,6 @@ import {
   createCashPaymentRequestApi,
   getPaymentStatusApi,
 } from '../api/membershipApi';
-import { getTrainersApi } from '../api/trainerDiscoveryApi';
 import theme, { SIZES } from '../constants/theme';
 
 const DEFAULT_PLANS = [
@@ -39,7 +38,7 @@ const DEFAULT_PLANS = [
     price: 2499,
     duration_months: 1,
     includes_trainer: true,
-    benefits: ['Full Gym & Weight Floor Access', 'Assigned Personal Trainer', 'Monthly Form Assessment', 'Customized Routine']
+    benefits: ['Full Gym & Weight Floor Access', 'Personal Trainer Support', 'Monthly Form Assessment', 'Customized Routine']
   },
   {
     id: 'plan_gold_no_trainer',
@@ -59,7 +58,7 @@ const DEFAULT_PLANS = [
     price: 4999,
     duration_months: 3,
     includes_trainer: true,
-    benefits: ['Full Gym & Weight Floor Access', 'Assigned Personal Trainer', 'Personalized Workout & Diet Plan', 'Weekly Body Composition Check']
+    benefits: ['Full Gym & Weight Floor Access', 'Personal Trainer Support', 'Personalized Workout & Diet Plan', 'Weekly Body Composition Check']
   },
   {
     id: 'plan_diamond_no_trainer',
@@ -87,11 +86,9 @@ const MembershipScreen = ({ navigation }) => {
   const [plans, setPlans] = useState([]);
   const [currentMembership, setCurrentMembership] = useState(null);
   const [latestPaymentRequest, setLatestPaymentRequest] = useState(null);
-  const [trainers, setTrainers] = useState([]);
 
   const [selectedTier, setSelectedTier] = useState('Gold');
   const [includesTrainer, setIncludesTrainer] = useState(true);
-  const [selectedTrainerId, setSelectedTrainerId] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -101,11 +98,10 @@ const MembershipScreen = ({ navigation }) => {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [plansRes, currentRes, statusRes, trainersRes] = await Promise.all([
+      const [plansRes, currentRes, statusRes] = await Promise.all([
         getMembershipPlans().catch(() => null),
         getCurrentMembership().catch(() => null),
-        getPaymentStatusApi().catch(() => null),
-        getTrainersApi().catch(() => null)
+        getPaymentStatusApi().catch(() => null)
       ]);
 
       const fetchedPlans = (plansRes && Array.isArray(plansRes.data) && plansRes.data.length > 0)
@@ -115,10 +111,6 @@ const MembershipScreen = ({ navigation }) => {
       setPlans(fetchedPlans);
       setCurrentMembership(currentRes);
       setLatestPaymentRequest(statusRes?.latestPaymentRequest || null);
-      setTrainers(trainersRes?.data || []);
-      if (trainersRes?.data && trainersRes.data.length > 0) {
-        setSelectedTrainerId(trainersRes.data[0].id || trainersRes.data[0].trainer_id);
-      }
     } catch (err) {
       console.warn('[Membership Fetch Error]', err.message);
       setPlans(DEFAULT_PLANS);
@@ -144,18 +136,7 @@ const MembershipScreen = ({ navigation }) => {
 
   const handleOpenPaymentModal = () => {
     if (!activePlan) return;
-
-    const planIncludesTrainer = activePlan.includes_trainer === true || activePlan.includesTrainer === true;
-
-    if (planIncludesTrainer && !selectedTrainerId && trainers.length > 0) {
-      Alert.alert('Select Personal Coach', 'Please select a personal trainer for this coaching package.');
-      return;
-    }
-
-    setPendingPlan({
-      ...activePlan,
-      selectedTrainerId: planIncludesTrainer ? selectedTrainerId : null
-    });
+    setPendingPlan(activePlan);
     setPaymentModalVisible(true);
   };
 
@@ -177,7 +158,6 @@ const MembershipScreen = ({ navigation }) => {
         plan_tier: pendingPlan.tier,
         duration_months: pendingPlan.duration_months || 1,
         includes_trainer: pendingPlan.includes_trainer || pendingPlan.includesTrainer || false,
-        trainer_id: pendingPlan.selectedTrainerId || null,
         amount: pendingPlan.price
       });
 
@@ -388,37 +368,6 @@ const MembershipScreen = ({ navigation }) => {
               ))}
             </View>
 
-            {/* Trainer Selection Grid if Includes Trainer and trainers exist */}
-            {(activePlan.includes_trainer || activePlan.includesTrainer) && trainers.length > 0 && (
-              <View style={styles.trainerSelectSection}>
-                <Text style={[styles.trainerSelectTitle, { color: theme.heading }]}>Optional Personal Coach Selection:</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.trainerPickerScroll}>
-                  {trainers.map(tr => (
-                    <TouchableOpacity
-                      key={tr.id || tr.trainer_id}
-                      style={[
-                        styles.trainerChip,
-                        {
-                          backgroundColor: selectedTrainerId === (tr.id || tr.trainer_id) ? theme.primary + '1A' : theme.surface,
-                          borderColor: selectedTrainerId === (tr.id || tr.trainer_id) ? theme.primary : theme.border
-                        }
-                      ]}
-                      onPress={() => setSelectedTrainerId(tr.id || tr.trainer_id)}
-                    >
-                      <MaterialCommunityIcons name="account-tie" size={24} color={selectedTrainerId === (tr.id || tr.trainer_id) ? theme.primary : theme.textSecondary} />
-                      <View>
-                        <Text style={[styles.chipName, { color: theme.heading }]}>{tr.name}</Text>
-                        <Text style={[styles.chipTitle, { color: theme.textSecondary }]}>{tr.specialization}</Text>
-                      </View>
-                      {selectedTrainerId === (tr.id || tr.trainer_id) && (
-                        <MaterialCommunityIcons name="check-decagram" size={18} color={theme.primary} />
-                      )}
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
-            )}
-
             <TouchableOpacity
               style={[styles.activateBtn, { backgroundColor: theme.primary }]}
               onPress={handleOpenPaymentModal}
@@ -560,12 +509,6 @@ const styles = StyleSheet.create({
   benefitsList: { gap: 10 },
   benefitRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   benefitText: { fontSize: 14 },
-  trainerSelectSection: { marginTop: 20, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#303030' },
-  trainerSelectTitle: { fontSize: 14, fontWeight: 'bold', marginBottom: 12 },
-  trainerPickerScroll: { gap: 10 },
-  trainerChip: { padding: 12, borderRadius: 16, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 180 },
-  chipName: { fontSize: 13, fontWeight: 'bold' },
-  chipTitle: { fontSize: 11 },
   activateBtn: { flexDirection: 'row', gap: 10, height: 56, borderRadius: 16, justifyContent: 'center', alignItems: 'center', marginTop: 24 },
   activateBtnText: { fontSize: 16, fontWeight: 'bold' },
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'flex-end' },
