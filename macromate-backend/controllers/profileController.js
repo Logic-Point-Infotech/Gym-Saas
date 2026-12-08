@@ -109,10 +109,10 @@ const getMemberHistory = async (req, res, next) => {
 
     // 2. Memberships
     let [memberships] = await db.query(
-      `SELECT m.id, COALESCE(m."planName", 'Vyayamai Gym Membership') as plan_name, COALESCE(g.name, 'Vyayamai Fitness Center') as gym_name,
+      `SELECT m.id, COALESCE(m."planName", 'Vyayamai Gym Membership') as plan_name,
+              'Vyayamai Fitness Center' as gym_name,
               m.start_date, m.end_date, m.status
        FROM memberships m
-       LEFT JOIN gyms g ON m.gym_id = g.id
        WHERE m.client_id = ?
        ORDER BY m.start_date DESC`,
       [userId]

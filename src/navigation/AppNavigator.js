@@ -74,6 +74,10 @@ const AppNavigator = () => {
         component={MembershipScreen}
       />
       <Stack.Screen
+        name="Memberships"
+        component={MembershipScreen}
+      />
+      <Stack.Screen
         name="TrainerDiscovery"
         component={TrainerDiscoveryScreen}
       />
