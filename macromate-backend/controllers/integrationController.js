@@ -411,6 +411,27 @@ const getMemberProfileIntegration = async (req, res, next) => {
     const member = rows[0];
     const userRole = (member.role || 'CLIENT').toUpperCase();
 
+    // Fetch latest active membership for client in this gym
+    let activeMembershipObj = null;
+    const [memRows] = await db.query(
+      `SELECT "planName" as "planName", amount, start_date as "startDate", end_date as "endDate", status
+       FROM memberships
+       WHERE client_id = ? AND UPPER(status) = 'ACTIVE'
+       ORDER BY end_date DESC NULLS LAST LIMIT 1`,
+      [member.id]
+    ).catch(() => [[]]);
+
+    if (memRows && memRows.length > 0) {
+      const m = memRows[0];
+      activeMembershipObj = {
+        planName: m.planName || 'Active Membership',
+        amount: parseFloat(m.amount) || 0,
+        startDate: m.startDate ? new Date(m.startDate).toISOString().split('T')[0] : null,
+        endDate: m.endDate ? new Date(m.endDate).toISOString().split('T')[0] : null,
+        status: (m.status || 'ACTIVE').toUpperCase()
+      };
+    }
+
     const memberObj = {
       id: member.id,
       userId: member.id,
@@ -422,11 +443,13 @@ const getMemberProfileIntegration = async (req, res, next) => {
       role: userRole,
       memberId: member.memberId,
       member_id: member.memberId,
-      gymId: member.gymId || null,
-      gym_id: member.gymId || null,
+      gymId: member.gymId || derivedGymId || null,
+      gym_id: member.gymId || derivedGymId || null,
+      associatedGymId: member.gymId || derivedGymId || null,
+      activeMembership: activeMembershipObj,
       phone: member.phone || '',
       avatarUrl: member.avatarUrl || '',
-      status: member.status || 'ACTIVE',
+      status: (member.status || 'ACTIVE').toUpperCase(),
       createdAt: member.createdAt,
       // Client specific fields
       age: member.age || null,
@@ -446,12 +469,16 @@ const getMemberProfileIntegration = async (req, res, next) => {
       success: true,
       ok: true,
       status: "success",
-      userRole,
+      name: member.name,
+      email: member.email,
       role: userRole,
+      userRole,
       memberId: member.memberId,
       member_id: member.memberId,
-      gymId: member.gymId || null,
-      gym_id: member.gymId || null,
+      gymId: member.gymId || derivedGymId || null,
+      gym_id: member.gymId || derivedGymId || null,
+      associatedGymId: member.gymId || derivedGymId || null,
+      activeMembership: activeMembershipObj,
       userId: member.id,
       user_id: member.id,
       clientId: member.id,
