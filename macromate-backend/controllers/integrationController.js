@@ -599,11 +599,13 @@ const confirmCashPaymentIntegration = async (req, res) => {
     const endDate = endDateObj.toISOString().split('T')[0];
 
     const membershipId = 'mem_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+    const notesJson = JSON.stringify({ includes_trainer: payReq.includes_trainer === true || payReq.includes_trainer === 'true', plan_id: payReq.plan_id });
+
     await connection.query(
       `INSERT INTO memberships (
-        id, client_id, "planName", amount, start_date, end_date, status, created_at, updated_at
+        id, client_id, "planName", amount, start_date, end_date, status, notes, created_at, updated_at
       ) VALUES (
-        ?, ?, ?, ?, ?, ?, 'active', NOW(), NOW()
+        ?, ?, ?, ?, ?, ?, 'active', ?, NOW(), NOW()
       )`,
       [
         membershipId,
@@ -611,7 +613,8 @@ const confirmCashPaymentIntegration = async (req, res) => {
         payReq.plan_name,
         parseFloat(payReq.amount),
         startDate,
-        endDate
+        endDate,
+        notesJson
       ]
     );
 

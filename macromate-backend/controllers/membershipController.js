@@ -41,8 +41,8 @@ const getCurrentMembership = async (req, res, next) => {
 
     const [rows] = await db.query(`
       SELECT m.id, m.client_id, m."planName" as plan_name, m.amount as amount_paid,
-             m.start_date, m.end_date, m.status,
-             u_t.name as trainer_name, u_t.email as trainer_email, u_t.member_id as trainer_member_id
+             m.start_date, m.end_date, m.status, m.notes,
+             u_t.id as trainer_id, u_t.name as trainer_name, u_t.email as trainer_email, u_t.member_id as trainer_member_id
       FROM memberships m
       LEFT JOIN trainer_allocations ta ON m.client_id = ta.client_id AND ta.is_active = TRUE
       LEFT JOIN users u_t ON ta.trainer_id = u_t.id
@@ -54,7 +54,25 @@ const getCurrentMembership = async (req, res, next) => {
     });
 
     if (rows && rows.length > 0) {
-      return res.json(rows[0]);
+      const row = rows[0];
+      let notesObj = {};
+      try {
+        if (row.notes && row.notes.startsWith('{')) {
+          notesObj = JSON.parse(row.notes);
+        }
+      } catch (e) {}
+
+      const planNameStr = (row.plan_name || '').toLowerCase();
+      const includesTrainer = notesObj.includes_trainer === true ||
+                              planNameStr.includes('coaching') ||
+                              planNameStr.includes('trainer') ||
+                              planNameStr.includes('vip');
+
+      return res.json({
+        ...row,
+        includes_trainer: includesTrainer,
+        includesTrainer: includesTrainer
+      });
     }
 
     // Genuine Empty State (no active membership)
@@ -79,27 +97,43 @@ const selectMembership = async (req, res, next) => {
 
   try {
     const [plans] = await db.query('SELECT * FROM membership_plans WHERE id = ?', [plan_id]).catch(() => [[]]);
-    if (!plans || plans.length === 0) {
-      return res.status(404).json({ message: 'Selected membership plan not found' });
+
+    let plan = plans && plans.length > 0 ? plans[0] : null;
+    let includesTrainer = false;
+    let planName = 'Vyayamai Gym Membership';
+    let planPrice = 2999;
+    let durationMonths = 1;
+
+    if (plan) {
+      planName = plan.name || planName;
+      planPrice = plan.price || planPrice;
+      durationMonths = plan.duration_months || 1;
+      includesTrainer = plan.includes_trainer === true || plan.includesTrainer === true;
+    } else {
+      // Fallback for default selection IDs
+      const isCoaching = plan_id.includes('trainer');
+      includesTrainer = isCoaching;
+      planName = isCoaching ? 'Gold Pro Coaching Plan' : 'Gold Pro Plan';
+      planPrice = isCoaching ? 4999 : 2999;
     }
 
-    const plan = plans[0];
-    const targetGymId = gym_id || plan.gym_id || 'gym_default_001';
+    const targetGymId = gym_id || (plan ? plan.gym_id : null) || 'gym_default_001';
     const startDate = new Date().toISOString().split('T')[0];
     const endDateObj = new Date();
-    endDateObj.setMonth(endDateObj.getMonth() + (plan.duration_months || 1));
+    endDateObj.setMonth(endDateObj.getMonth() + durationMonths);
     const endDate = endDateObj.toISOString().split('T')[0];
 
-    const [result] = await db.query(
-      `INSERT INTO memberships (client_id, gym_id, plan_id, start_date, end_date, status, amount_paid, payment_status)
-       VALUES (?, ?, ?, ?, ?, 'active', ?, 'paid')`,
-      [userId, targetGymId, plan.id, startDate, endDate, plan.price]
-    ).catch(() => [{ insertId: Date.now() }]);
+    const membershipId = 'mem_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+    const notesJson = JSON.stringify({ includes_trainer: includesTrainer, plan_id });
 
-    const membershipId = result.insertId || Date.now();
+    await db.query(
+      `INSERT INTO memberships (id, client_id, "planName", amount, start_date, end_date, status, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'active', ?, NOW(), NOW())`,
+      [membershipId, userId, planName, planPrice, startDate, endDate, notesJson]
+    );
 
-    if (trainer_id && plan.includes_trainer) {
-      const allocId = 'ta_' + Date.now().toString(36);
+    if (trainer_id && includesTrainer) {
+      const allocId = 'ta_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
       await db.query(
         `INSERT INTO trainer_allocations (id, trainer_id, client_id, is_active)
          VALUES (?, ?, ?, TRUE)
@@ -114,13 +148,12 @@ const selectMembership = async (req, res, next) => {
         id: membershipId,
         client_id: userId,
         gym_id: targetGymId,
-        plan_name: plan.name,
-        tier: plan.tier,
+        plan_name: planName,
         status: 'active',
         start_date: startDate,
         end_date: endDate,
-        amount_paid: plan.price,
-        includes_trainer: plan.includes_trainer
+        amount_paid: planPrice,
+        includes_trainer: includesTrainer
       }
     });
   } catch (err) {
