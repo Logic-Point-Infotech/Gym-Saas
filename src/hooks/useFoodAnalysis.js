@@ -9,10 +9,10 @@ const useFoodAnalysis = (onSuccess) => {
   const [capturedImageUri, setCapturedImageUri] = useState(null);
   const [detectedItems, setDetectedItems] = useState([]);
   const [analyzedNutrition, setAnalyzedNutrition] = useState({
-    calories: 520,
-    protein: 42,
-    carbs: 55,
-    fats: 12
+    calories: 0,
+    protein: 0,
+    carbs: 0,
+    fats: 0
   });
   const [isAnalysing, setIsAnalysing] = useState(false);
 
@@ -91,25 +91,26 @@ const useFoodAnalysis = (onSuccess) => {
 
       setIsAnalysing(false);
 
-      if (res && res.data) {
-        setDetectedItems(res.data.detected_foods || ['Grilled Chicken Breast', 'Brown Rice', 'Steamed Broccoli']);
+      if (res && res.data && res.data.detected_foods && Array.isArray(res.data.detected_foods) && res.data.detected_foods.length > 0) {
+        setDetectedItems(res.data.detected_foods);
         setAnalyzedNutrition({
-          calories: res.data.calories || 520,
-          protein: res.data.protein || 42,
-          carbs: res.data.carbs || 55,
-          fats: res.data.fats || 12
+          calories: res.data.calories || 0,
+          protein: res.data.protein || 0,
+          carbs: res.data.carbs || 0,
+          fats: res.data.fats || 0
         });
         setCameraStep('results');
       } else {
-        setDetectedItems(['Grilled Chicken Breast', 'Brown Rice', 'Steamed Broccoli']);
-        setCameraStep('results');
+        const errorMsg = res?.data?.message || 'Invalid output: No food detected in image.';
+        Alert.alert('AI Analysis Failed', errorMsg, [{ text: 'Try Again', onPress: resetFlow }]);
+        setCameraStep('preview');
       }
     } catch (err) {
-      console.warn('[AI Image Analysis Warning]', err.message);
+      console.error('[AI Image Analysis Error]', err);
       setIsAnalysing(false);
-      setDetectedItems(['Grilled Chicken Breast', 'Brown Rice', 'Steamed Broccoli']);
-      setAnalyzedNutrition({ calories: 520, protein: 42, carbs: 55, fats: 12 });
-      setCameraStep('results');
+      const errorMsg = err.response?.data?.message || err.message || 'Backend API not working. Unable to connect to AI food detection service.';
+      Alert.alert('Backend API Error', errorMsg, [{ text: 'OK', onPress: resetFlow }]);
+      setCameraStep('preview');
     }
   };
 

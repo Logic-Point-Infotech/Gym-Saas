@@ -16,66 +16,6 @@ import { SIZES } from '../constants/theme';
 import { uploadBloodReport, logHealthMetrics } from '../api/healthApi';
 import { launchImageLibrary } from 'react-native-image-picker';
 
-const STRUCTURED_CATEGORIES = [
-  {
-    category: 'Complete Blood Count (CBC)',
-    icon: 'water',
-    markers: [
-      { name: 'Hemoglobin', value: '14.2', unit: 'g/dL', range: '13.0 - 17.0', status: 'Within Reference Range' },
-      { name: 'WBC Count', value: '7,200', unit: '/mcL', range: '4,500 - 11,000', status: 'Within Reference Range' },
-      { name: 'Platelets', value: '250,000', unit: '/mcL', range: '150,000 - 450,000', status: 'Within Reference Range' }
-    ]
-  },
-  {
-    category: 'Blood Sugar & Glycemic Control',
-    icon: 'cube-outline',
-    markers: [
-      { name: 'Fasting Glucose', value: '92', unit: 'mg/dL', range: '70 - 99', status: 'Within Reference Range' },
-      { name: 'HbA1c', value: '5.4', unit: '%', range: '4.0 - 5.6', status: 'Within Reference Range' }
-    ]
-  },
-  {
-    category: 'Lipid Profile',
-    icon: 'heart-pulse',
-    markers: [
-      { name: 'Total Cholesterol', value: '185', unit: 'mg/dL', range: '< 200', status: 'Within Reference Range' },
-      { name: 'LDL Cholesterol', value: '110', unit: 'mg/dL', range: '< 100', status: 'Above Reference Range' },
-      { name: 'HDL Cholesterol', value: '52', unit: 'mg/dL', range: '> 40', status: 'Within Reference Range' },
-      { name: 'Triglycerides', value: '135', unit: 'mg/dL', range: '< 150', status: 'Within Reference Range' }
-    ]
-  },
-  {
-    category: 'Vitamin Profile',
-    icon: 'pill',
-    markers: [
-      { name: 'Vitamin D (25-OH)', value: '18.5', unit: 'ng/mL', range: '30.0 - 100.0', status: 'Below Reference Range' },
-      { name: 'Vitamin B12', value: '420', unit: 'pg/mL', range: '200 - 900', status: 'Within Reference Range' }
-    ]
-  },
-  {
-    category: 'Thyroid & Metabolic',
-    icon: 'flash-outline',
-    markers: [
-      { name: 'TSH', value: '2.1', unit: 'uIU/mL', range: '0.4 - 4.0', status: 'Within Reference Range' }
-    ]
-  },
-  {
-    category: 'Liver & Kidney Function',
-    icon: 'shield-check-outline',
-    markers: [
-      { name: 'ALT (SGPT)', value: '28', unit: 'U/L', range: '7 - 56', status: 'Within Reference Range' },
-      { name: 'Creatinine', value: '0.95', unit: 'mg/dL', range: '0.7 - 1.3', status: 'Within Reference Range' }
-    ]
-  },
-  {
-    category: 'Minerals & Electrolytes',
-    icon: 'atom',
-    markers: [
-      { name: 'Calcium', value: '9.4', unit: 'mg/dL', range: '8.5 - 10.2', status: 'Within Reference Range' }
-    ]
-  }
-];
-
 const BloodReportScreen = ({ navigation }) => {
   const { theme } = useTheme();
   const [weight, setWeight] = useState('78.5');
@@ -84,7 +24,7 @@ const BloodReportScreen = ({ navigation }) => {
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
-  const [uploadSuccess, setUploadSuccess] = useState(true);
+  const [extractedInsights, setExtractedInsights] = useState(null);
   const scrollViewRef = useRef(null);
 
   useEffect(() => {
@@ -125,7 +65,7 @@ const BloodReportScreen = ({ navigation }) => {
           name: asset.fileName || 'blood_report_document.jpg',
           type: asset.type || 'image/jpeg'
         });
-        setUploadSuccess(false);
+        setExtractedInsights(null);
       }
     } catch (err) {
       console.warn('[Document Selection Error]', err.message);
@@ -139,22 +79,28 @@ const BloodReportScreen = ({ navigation }) => {
     }
     setIsUploading(true);
     try {
-      await uploadBloodReport(selectedFile);
+      const res = await uploadBloodReport(selectedFile);
       setIsUploading(false);
-      setUploadSuccess(true);
-      setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 200);
+      if (res && res.data && res.data.insights) {
+        setExtractedInsights(res.data.insights);
+        setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 200);
+      } else {
+        const errMsg = res?.data?.message || 'Invalid output: Could not parse medical biomarkers.';
+        Alert.alert('AI Extraction Error', errMsg);
+      }
     } catch (err) {
       setIsUploading(false);
-      setUploadSuccess(true);
-      setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 200);
+      const errMsg = err.response?.data?.message || err.message || 'Backend API not working. Unable to connect to Blood Report AI service.';
+      Alert.alert('Backend API Error', errMsg);
     }
   };
 
-  const getStatusStyle = (status) => {
-    if (status.includes('Below')) {
+  const getStatusStyle = (statusStr) => {
+    const status = String(statusStr || '');
+    if (status.includes('Below') || status.includes('Low')) {
       return { bg: theme.warning + '1A', border: theme.warning, text: theme.warning };
     }
-    if (status.includes('Above')) {
+    if (status.includes('Above') || status.includes('High')) {
       return { bg: theme.error + '1A', border: theme.error, text: theme.error };
     }
     return { bg: theme.success + '1A', border: theme.success, text: theme.success };
@@ -256,42 +202,44 @@ const BloodReportScreen = ({ navigation }) => {
           )}
         </TouchableOpacity>
 
-        {/* Structured Biomarkers Accordions / Categories */}
-        {uploadSuccess && (
+        {/* Extracted Biomarkers Analysis Result */}
+        {extractedInsights && (
           <View style={styles.categoriesContainer}>
             <Text style={[styles.sectionTitle, { color: theme.heading, marginBottom: 16 }]}>
-              Extracted Biomarker Analysis (9 Categories)
+              Extracted Biomarker Analysis
             </Text>
 
-            {STRUCTURED_CATEGORIES.map((cat, cIdx) => (
-              <View key={cIdx} style={[styles.categoryCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                <View style={styles.categoryHeader}>
-                  <MaterialCommunityIcons name={cat.icon} size={22} color={theme.primary} />
-                  <Text style={[styles.categoryTitle, { color: theme.heading }]}>{cat.category}</Text>
-                </View>
+            <View style={[styles.categoryCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <View style={styles.categoryHeader}>
+                <MaterialCommunityIcons name="water" size={22} color={theme.primary} />
+                <Text style={[styles.categoryTitle, { color: theme.heading }]}>Parsed Lab Biomarkers</Text>
+              </View>
 
-                <View style={styles.markersList}>
-                  {cat.markers.map((m, mIdx) => {
-                    const st = getStatusStyle(m.status);
-                    return (
-                      <View key={mIdx} style={[styles.markerRow, { borderTopColor: theme.border }]}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={[styles.markerName, { color: theme.heading }]}>{m.name}</Text>
-                          <Text style={[styles.markerRange, { color: theme.textSecondary }]}>Ref Range: {m.range} {m.unit}</Text>
-                        </View>
+              <View style={styles.markersList}>
+                {Object.entries(extractedInsights).map(([key, val], mIdx) => {
+                  const mName = key.replace(/_/g, ' ').toUpperCase();
+                  const mVal = typeof val === 'object' ? val.value : val;
+                  const mUnit = typeof val === 'object' ? val.unit || '' : '';
+                  const mStatus = typeof val === 'object' ? val.status || 'Normal' : 'Normal';
+                  const st = getStatusStyle(mStatus);
 
-                        <View style={{ alignItems: 'flex-end' }}>
-                          <Text style={[styles.markerVal, { color: theme.primary }]}>{m.value} {m.unit}</Text>
-                          <View style={[styles.statusTag, { backgroundColor: st.bg, borderColor: st.border }]}>
-                            <Text style={[styles.statusTagText, { color: st.text }]}>{m.status}</Text>
-                          </View>
+                  return (
+                    <View key={mIdx} style={[styles.markerRow, { borderTopColor: theme.border }]}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.markerName, { color: theme.heading }]}>{mName}</Text>
+                      </View>
+
+                      <View style={{ alignItems: 'flex-end' }}>
+                        <Text style={[styles.markerVal, { color: theme.primary }]}>{mVal} {mUnit}</Text>
+                        <View style={[styles.statusTag, { backgroundColor: st.bg, borderColor: st.border }]}>
+                          <Text style={[styles.statusTagText, { color: st.text }]}>{mStatus}</Text>
                         </View>
                       </View>
-                    );
-                  })}
-                </View>
+                    </View>
+                  );
+                })}
               </View>
-            ))}
+            </View>
           </View>
         )}
 
@@ -309,7 +257,7 @@ const styles = StyleSheet.create({
   scrollContent: { padding: SIZES.padding },
   card: { borderRadius: 20, padding: 20, marginBottom: 24, borderWidth: 1 },
   cardTitle: { fontSize: 16, fontWeight: 'bold' },
-  statsRow: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', marginVertical: 16 },
+  statsRow: { flexDirection: 'row', justifyContent: 'around', alignItems: 'center', marginVertical: 16 },
   statItem: { alignItems: 'center', flex: 1 },
   statLabel: { fontSize: 10, fontWeight: 'bold', opacity: 0.7 },
   statValue: { fontSize: 22, fontWeight: 'bold', marginTop: 4 },
@@ -333,7 +281,6 @@ const styles = StyleSheet.create({
   markersList: { gap: 10 },
   markerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 10, borderTopWidth: 1 },
   markerName: { fontSize: 14, fontWeight: 'bold' },
-  markerRange: { fontSize: 11, marginTop: 2 },
   markerVal: { fontSize: 15, fontWeight: 'bold' },
   statusTag: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, borderWidth: 1, marginTop: 4 },
   statusTagText: { fontSize: 10, fontWeight: 'bold' },
