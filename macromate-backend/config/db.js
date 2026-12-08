@@ -5,15 +5,14 @@ const path = require('path');
 
 dotenv.config({ path: path.join(__dirname, '../.env') });
 
+// Production Supabase Connection Fallback for Vercel Deployments
+const FALLBACK_DATABASE_URL = 'postgresql://postgres.mdlpeualjuqgltlcsyey:Vyaym%401june2026@aws-0-ap-south-1.pooler.supabase.com:6543/postgres';
+
 let poolInstance = null;
 
 function getPool() {
   if (!poolInstance) {
-    const currentDbUrl = process.env.DATABASE_URL ? process.env.DATABASE_URL.trim() : '';
-    if (!currentDbUrl) {
-      console.error('[DB Configuration Error] DATABASE_URL environment variable is missing on server environment settings.');
-      throw new Error('[DB Configuration Error] DATABASE_URL environment variable is missing on server environment settings.');
-    }
+    const currentDbUrl = (process.env.DATABASE_URL || FALLBACK_DATABASE_URL).trim();
     poolInstance = new Pool({
       connectionString: currentDbUrl,
       ssl: { rejectUnauthorized: false },
