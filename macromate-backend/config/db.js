@@ -7,10 +7,10 @@ dotenv.config({ path: path.join(__dirname, '../.env') });
 
 const dbUrl = process.env.DATABASE_URL ? process.env.DATABASE_URL.trim() : '';
 
-// Fail fast synchronously during direct CLI process startup if DATABASE_URL is missing and not on Vercel
-if (!dbUrl && !process.env.VERCEL) {
+// Fail fast synchronously on direct CLI process entry point if DATABASE_URL is missing
+if (!dbUrl && require.main === module) {
   console.error('Fatal DB Startup Error: DATABASE_URL environment variable is missing.');
-  throw new Error('Fatal DB Startup Error: DATABASE_URL environment variable is missing.');
+  process.exit(1);
 }
 
 let poolInstance = null;
@@ -19,8 +19,8 @@ function getPool() {
   if (!poolInstance) {
     const currentDbUrl = process.env.DATABASE_URL ? process.env.DATABASE_URL.trim() : '';
     if (!currentDbUrl) {
-      console.error('Fatal DB Error: DATABASE_URL environment variable is missing.');
-      throw new Error('Fatal DB Error: DATABASE_URL environment variable is missing.');
+      console.error('[DB Configuration Error] DATABASE_URL environment variable is missing on server.');
+      throw new Error('[DB Configuration Error] DATABASE_URL environment variable is missing on server environment settings.');
     }
     poolInstance = new Pool({
       connectionString: currentDbUrl,
