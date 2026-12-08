@@ -10,12 +10,16 @@ function generateCuid() {
 const recruitMember = async (req, res, next) => {
   const { member_id, gym_id, expected_role } = req.body;
   const cleanMemberId = (member_id || '').trim().toUpperCase();
-  const cleanGymId = (req.user?.gym_id || gym_id || 'gym_default_001').trim();
+  const cleanGymId = (req.user?.gym_id || gym_id || '').trim();
   const cleanExpectedRole = (expected_role || '').trim().toUpperCase();
 
   // 1. Validate required inputs & explicit role allowlist
   if (!cleanMemberId) {
     return res.status(400).json({ message: 'Permanent Member ID is required for recruitment' });
+  }
+
+  if (!cleanGymId) {
+    return res.status(400).json({ message: 'Gym ID is required for recruitment. Please specify gym_id or authenticate as a Gym Admin bound to a gym.' });
   }
 
   if (cleanExpectedRole && !['CLIENT', 'TRAINER'].includes(cleanExpectedRole)) {
@@ -142,10 +146,14 @@ const recruitMember = async (req, res, next) => {
 const removeMember = async (req, res, next) => {
   const { member_id, gym_id } = req.body;
   const cleanMemberId = (member_id || '').trim().toUpperCase();
-  const cleanGymId = (req.user?.gym_id || gym_id || 'gym_default_001').trim();
+  const cleanGymId = (req.user?.gym_id || gym_id || '').trim();
 
   if (!cleanMemberId) {
     return res.status(400).json({ message: 'Permanent Member ID is required for removal' });
+  }
+
+  if (!cleanGymId) {
+    return res.status(400).json({ message: 'Gym ID is required for removal. Please specify gym_id or authenticate as a Gym Admin bound to a gym.' });
   }
 
   const connection = await db.getConnection();
