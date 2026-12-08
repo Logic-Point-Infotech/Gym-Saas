@@ -18,6 +18,7 @@ const recruitMemberIntegration = async (req, res, next) => {
   if (!derivedGymId) {
     return res.status(401).json({
       success: false,
+      status: "error",
       message: 'Not authorized: Missing authenticated gym identity context'
     });
   }
@@ -25,6 +26,7 @@ const recruitMemberIntegration = async (req, res, next) => {
   if (!cleanMemberId) {
     return res.status(400).json({
       success: false,
+      status: "error",
       message: 'Permanent memberId is required for recruitment'
     });
   }
@@ -32,6 +34,7 @@ const recruitMemberIntegration = async (req, res, next) => {
   if (cleanExpectedRole && !['CLIENT', 'TRAINER'].includes(cleanExpectedRole)) {
     return res.status(400).json({
       success: false,
+      status: "error",
       message: "Invalid expectedRole. Must be 'CLIENT' or 'TRAINER'"
     });
   }
@@ -46,6 +49,7 @@ const recruitMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(400).json({
         success: false,
+        status: "error",
         message: `Invalid Gym ID: Gym '${derivedGymId}' does not exist in database.`
       });
     }
@@ -60,6 +64,7 @@ const recruitMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(404).json({
         success: false,
+        status: "error",
         message: `No member found with Member ID '${cleanMemberId}'`
       });
     }
@@ -72,6 +77,7 @@ const recruitMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(400).json({
         success: false,
+        status: "error",
         message: `Member account '${cleanMemberId}' is ${user.status}. Cannot recruit inactive accounts.`,
         userRole,
         role: userRole
@@ -83,6 +89,7 @@ const recruitMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(400).json({
         success: false,
+        status: "error",
         message: `Role mismatch: Member ID '${cleanMemberId}' belongs to a ${userRole}, but expected role is ${cleanExpectedRole}.`,
         userRole,
         role: userRole,
@@ -107,12 +114,15 @@ const recruitMemberIntegration = async (req, res, next) => {
       };
       return res.status(200).json({
         success: true,
+        status: "success",
+        code: 200,
         message: `Member '${user.name}' (${userRole}) is already recruited into Gym '${derivedGymId}'`,
         userRole,
         role: userRole,
         member: memberObj,
         user: memberObj,
-        client: memberObj
+        client: memberObj,
+        data: memberObj
       });
     }
 
@@ -121,6 +131,7 @@ const recruitMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(409).json({
         success: false,
+        status: "error",
         message: `Member '${cleanMemberId}' is currently active in another gym ('${user.gym_id}'). Disassociate from previous gym first.`,
         userRole,
         role: userRole,
@@ -182,18 +193,22 @@ const recruitMemberIntegration = async (req, res, next) => {
 
     return res.status(200).json({
       success: true,
+      status: "success",
+      code: 200,
       message: `Member '${user.name}' (${userRole}) successfully recruited into Gym '${derivedGymId}'`,
       userRole,
       role: userRole,
       member: memberObj,
       user: memberObj,
-      client: memberObj
+      client: memberObj,
+      data: memberObj
     });
   } catch (err) {
     await connection.rollback();
     console.error(`[recruitMemberIntegration Error] ${err.message}`);
     return res.status(500).json({
       success: false,
+      status: "error",
       message: 'Failed to complete member recruitment on backend'
     });
   } finally {
@@ -210,6 +225,7 @@ const disassociateMemberIntegration = async (req, res, next) => {
   if (!derivedGymId) {
     return res.status(401).json({
       success: false,
+      status: "error",
       message: 'Not authorized: Missing authenticated gym identity context'
     });
   }
@@ -217,6 +233,7 @@ const disassociateMemberIntegration = async (req, res, next) => {
   if (!cleanMemberId) {
     return res.status(400).json({
       success: false,
+      status: "error",
       message: 'Permanent memberId is required for disassociation'
     });
   }
@@ -234,6 +251,7 @@ const disassociateMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(404).json({
         success: false,
+        status: "error",
         message: `No member found with Member ID '${cleanMemberId}'`
       });
     }
@@ -246,6 +264,7 @@ const disassociateMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(403).json({
         success: false,
+        status: "error",
         message: `Unauthorized: Member '${cleanMemberId}' belongs to a different gym ('${user.gym_id}').`,
         userRole,
         role: userRole
@@ -302,6 +321,7 @@ const disassociateMemberIntegration = async (req, res, next) => {
 
     return res.status(200).json({
       success: true,
+      status: "success",
       message: `Member '${user.name}' (${user.role}) successfully disassociated. Global account and history retained.`,
       memberId: user.member_id,
       userRole,
@@ -312,6 +332,7 @@ const disassociateMemberIntegration = async (req, res, next) => {
     console.error(`[disassociateMemberIntegration Error] ${err.message}`);
     return res.status(500).json({
       success: false,
+      status: "error",
       message: 'Failed to disassociate member on backend'
     });
   } finally {
@@ -328,6 +349,7 @@ const getMemberProfileIntegration = async (req, res, next) => {
   if (!cleanMemberId) {
     return res.status(400).json({
       success: false,
+      status: "error",
       message: 'Member ID parameter is required'
     });
   }
@@ -349,6 +371,7 @@ const getMemberProfileIntegration = async (req, res, next) => {
     if (!rows || rows.length === 0) {
       return res.status(404).json({
         success: false,
+        status: "error",
         message: `Member with ID '${cleanMemberId}' not found in this gym.`
       });
     }
@@ -356,39 +379,46 @@ const getMemberProfileIntegration = async (req, res, next) => {
     const member = rows[0];
     const userRole = (member.role || 'CLIENT').toUpperCase();
 
+    const memberObj = {
+      id: member.id,
+      name: member.name,
+      email: member.email,
+      role: userRole,
+      memberId: member.memberId,
+      gymId: member.gymId || null,
+      phone: member.phone || '',
+      avatarUrl: member.avatarUrl || '',
+      status: member.status || 'ACTIVE',
+      createdAt: member.createdAt,
+      // Client specific fields
+      age: member.age || null,
+      gender: member.gender || null,
+      heightCm: member.heightCm || null,
+      weightKg: member.weightKg || null,
+      bmi: member.bmi || null,
+      fitnessGoal: member.fitnessGoal || null,
+      dietaryPreference: member.dietaryPreference || null,
+      // Trainer specific fields
+      specialization: member.specialization || null,
+      experienceYears: member.experienceYears || null,
+      bio: member.bio || null
+    };
+
     return res.json({
       success: true,
+      status: "success",
       userRole,
       role: userRole,
-      member: {
-        id: member.id,
-        name: member.name,
-        email: member.email,
-        role: userRole,
-        memberId: member.memberId,
-        gymId: member.gymId || null,
-        phone: member.phone || '',
-        avatarUrl: member.avatarUrl || '',
-        status: member.status || 'ACTIVE',
-        createdAt: member.createdAt,
-        // Client specific fields
-        age: member.age || null,
-        gender: member.gender || null,
-        heightCm: member.heightCm || null,
-        weightKg: member.weightKg || null,
-        bmi: member.bmi || null,
-        fitnessGoal: member.fitnessGoal || null,
-        dietaryPreference: member.dietaryPreference || null,
-        // Trainer specific fields
-        specialization: member.specialization || null,
-        experienceYears: member.experienceYears || null,
-        bio: member.bio || null
-      }
+      member: memberObj,
+      user: memberObj,
+      client: memberObj,
+      data: memberObj
     });
   } catch (err) {
     console.error(`[getMemberProfileIntegration Error] ${err.message}`);
     return res.status(500).json({
       success: false,
+      status: "error",
       message: 'Failed to retrieve member profile'
     });
   }

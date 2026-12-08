@@ -39,10 +39,9 @@ const getCurrentMembership = async (req, res, next) => {
     }
 
     const [rows] = await db.query(`
-      SELECT m.*, mp.name as plan_name, mp.tier, mp.includes_trainer, g.name as gym_name,
+      SELECT m.*, g.name as gym_name,
              u_t.name as trainer_name, u_t.email as trainer_email, u_t.member_id as trainer_member_id
       FROM memberships m
-      LEFT JOIN membership_plans mp ON m.plan_id = mp.id
       LEFT JOIN gyms g ON m.gym_id = g.id
       LEFT JOIN trainer_allocations ta ON m.client_id = ta.client_id AND ta.is_active = TRUE
       LEFT JOIN users u_t ON ta.trainer_id = u_t.id
@@ -78,7 +77,7 @@ const selectMembership = async (req, res, next) => {
   }
 
   try {
-    const [plans] = await db.query('SELECT * FROM membership_plans WHERE id = ?', [plan_id]);
+    const [plans] = await db.query('SELECT * FROM membership_plans WHERE id = ?', [plan_id]).catch(() => [[]]);
     if (!plans || plans.length === 0) {
       return res.status(404).json({ message: 'Selected membership plan not found' });
     }
