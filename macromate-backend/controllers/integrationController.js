@@ -65,14 +65,16 @@ const recruitMemberIntegration = async (req, res, next) => {
     }
 
     const user = users[0];
-    const userRole = (user.role || '').toUpperCase();
+    const userRole = (user.role || 'CLIENT').toUpperCase();
 
     // Check account status
     if (user.status && user.status.toUpperCase() !== 'ACTIVE') {
       await connection.rollback();
       return res.status(400).json({
         success: false,
-        message: `Member account '${cleanMemberId}' is ${user.status}. Cannot recruit inactive accounts.`
+        message: `Member account '${cleanMemberId}' is ${user.status}. Cannot recruit inactive accounts.`,
+        userRole,
+        role: userRole
       });
     }
 
@@ -81,7 +83,10 @@ const recruitMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(400).json({
         success: false,
-        message: `Role mismatch: Member ID '${cleanMemberId}' belongs to a ${userRole}, but expected role is ${cleanExpectedRole}.`
+        message: `Role mismatch: Member ID '${cleanMemberId}' belongs to a ${userRole}, but expected role is ${cleanExpectedRole}.`,
+        userRole,
+        role: userRole,
+        expectedRole: cleanExpectedRole
       });
     }
 
@@ -91,6 +96,8 @@ const recruitMemberIntegration = async (req, res, next) => {
       return res.status(200).json({
         success: true,
         message: `Member '${user.name}' (${userRole}) is already recruited into Gym '${derivedGymId}'`,
+        userRole,
+        role: userRole,
         member: {
           id: user.id,
           name: user.name,
@@ -109,7 +116,10 @@ const recruitMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(409).json({
         success: false,
-        message: `Member '${cleanMemberId}' is currently active in another gym ('${user.gym_id}'). Disassociate from previous gym first.`
+        message: `Member '${cleanMemberId}' is currently active in another gym ('${user.gym_id}'). Disassociate from previous gym first.`,
+        userRole,
+        role: userRole,
+        currentGymId: user.gym_id
       });
     }
 
@@ -155,6 +165,8 @@ const recruitMemberIntegration = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       message: `Member '${user.name}' (${userRole}) successfully recruited into Gym '${derivedGymId}'`,
+      userRole,
+      role: userRole,
       member: {
         id: user.id,
         name: user.name,
@@ -216,13 +228,16 @@ const disassociateMemberIntegration = async (req, res, next) => {
     }
 
     const user = users[0];
+    const userRole = (user.role || 'CLIENT').toUpperCase();
 
     // Verify requesting gym owns current association
     if (user.gym_id && user.gym_id !== derivedGymId) {
       await connection.rollback();
       return res.status(403).json({
         success: false,
-        message: `Unauthorized: Member '${cleanMemberId}' belongs to a different gym ('${user.gym_id}').`
+        message: `Unauthorized: Member '${cleanMemberId}' belongs to a different gym ('${user.gym_id}').`,
+        userRole,
+        role: userRole
       });
     }
 
@@ -277,7 +292,9 @@ const disassociateMemberIntegration = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       message: `Member '${user.name}' (${user.role}) successfully disassociated. Global account and history retained.`,
-      memberId: user.member_id
+      memberId: user.member_id,
+      userRole,
+      role: userRole
     });
   } catch (err) {
     await connection.rollback();
@@ -326,14 +343,17 @@ const getMemberProfileIntegration = async (req, res, next) => {
     }
 
     const member = rows[0];
+    const userRole = (member.role || 'CLIENT').toUpperCase();
 
     return res.json({
       success: true,
+      userRole,
+      role: userRole,
       member: {
         id: member.id,
         name: member.name,
         email: member.email,
-        role: (member.role || '').toUpperCase(),
+        role: userRole,
         memberId: member.memberId,
         gymId: member.gymId || null,
         phone: member.phone || '',
