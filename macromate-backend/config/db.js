@@ -5,22 +5,34 @@ const path = require('path');
 
 dotenv.config({ path: path.join(__dirname, '../.env') });
 
-if (!process.env.DATABASE_URL || !process.env.DATABASE_URL.trim()) {
+const dbUrl = process.env.DATABASE_URL ? process.env.DATABASE_URL.trim() : '';
+
+// Fail fast synchronously during direct CLI process startup if DATABASE_URL is missing and not on Vercel
+if (!dbUrl && !process.env.VERCEL) {
   console.error('Fatal DB Startup Error: DATABASE_URL environment variable is missing.');
   throw new Error('Fatal DB Startup Error: DATABASE_URL environment variable is missing.');
 }
 
-const poolConfig = {
-  connectionString: process.env.DATABASE_URL.trim(),
-  ssl: { rejectUnauthorized: false },
-  connectionTimeoutMillis: 10000,
-};
+let poolInstance = null;
 
-const pool = new Pool(poolConfig);
-
-pool.on('error', (err) => {
-  console.error('Unexpected error on idle PostgreSQL client:', err.message);
-});
+function getPool() {
+  if (!poolInstance) {
+    const currentDbUrl = process.env.DATABASE_URL ? process.env.DATABASE_URL.trim() : '';
+    if (!currentDbUrl) {
+      console.error('Fatal DB Error: DATABASE_URL environment variable is missing.');
+      throw new Error('Fatal DB Error: DATABASE_URL environment variable is missing.');
+    }
+    poolInstance = new Pool({
+      connectionString: currentDbUrl,
+      ssl: { rejectUnauthorized: false },
+      connectionTimeoutMillis: 10000,
+    });
+    poolInstance.on('error', (err) => {
+      console.error('Unexpected error on idle PostgreSQL client:', err.message);
+    });
+  }
+  return poolInstance;
+}
 
 // Helper function to convert '?' placeholders to PostgreSQL '$1, $2...'
 function convertPlaceholders(sql) {
@@ -38,7 +50,8 @@ const query = async (sql, params = []) => {
   }
 
   try {
-    const result = await pool.query(pgSql, params);
+    const activePool = getPool();
+    const result = await activePool.query(pgSql, params);
     const rows = result.rows || [];
 
     // Emulate insertId behavior for INSERT queries
@@ -56,7 +69,8 @@ const query = async (sql, params = []) => {
 // Transaction connection wrapper
 const getConnection = async () => {
   try {
-    const client = await pool.connect();
+    const activePool = getPool();
+    const client = await activePool.connect();
 
     const clientQuery = async (sql, params = []) => {
       let pgSql = convertPlaceholders(sql);
@@ -85,7 +99,9 @@ const getConnection = async () => {
 };
 
 module.exports = {
-  pool,
+  get pool() {
+    return getPool();
+  },
   query,
   getConnection,
 };
