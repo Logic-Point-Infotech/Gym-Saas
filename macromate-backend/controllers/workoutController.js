@@ -1,5 +1,6 @@
 // macromate-backend/controllers/workoutController.js
 const db = require('../config/db');
+const crypto = require('crypto');
 
 const getWorkoutPlan = async (req, res, next) => {
   try {
@@ -12,7 +13,6 @@ const getWorkoutPlan = async (req, res, next) => {
       'SELECT * FROM workout_plans WHERE client_id = ? ORDER BY id DESC LIMIT 1',
       [userId]
     ).catch(async () => {
-      // Fallback query if column structure differs
       return db.query('SELECT * FROM workout_plans WHERE client_id = ? LIMIT 1', [userId]).catch(() => [[]]);
     });
 
@@ -36,11 +36,108 @@ const getWorkoutPlan = async (req, res, next) => {
       return res.json({ ...plan, days: nestedDays });
     }
 
-    // Genuine empty state if no workout plan assigned yet
     return res.json(null);
   } catch (error) {
     console.warn(`[getWorkoutPlan Warning] ${error.message}`);
     return res.json(null);
+  }
+};
+
+const getWorkoutPlanForClient = async (req, res, next) => {
+  try {
+    const targetClientId = req.params.clientId || req.params.id || req.query.client_id;
+    if (!targetClientId) {
+      return res.status(400).json({ message: 'Client ID is required' });
+    }
+
+    const [plans] = await db.query(
+      'SELECT * FROM workout_plans WHERE client_id = ? ORDER BY id DESC LIMIT 1',
+      [targetClientId]
+    ).catch(() => [[]]);
+
+    if (plans && plans.length > 0) {
+      const plan = plans[0];
+      const [days] = await db.query('SELECT * FROM workout_days WHERE plan_id = ? ORDER BY day_number', [plan.id]).catch(() => [[]]);
+
+      const nestedDays = await Promise.all(
+        (days || []).map(async (day) => {
+          const [exercises] = await db.query(
+            `SELECT wde.*, e.name, e.muscle_group, e.equipment, e.description
+             FROM workout_day_exercises wde
+             LEFT JOIN exercises e ON wde.exercise_id = e.id
+             WHERE wde.day_id = ?
+             ORDER BY wde.order_index`,
+            [day.id]
+          ).catch(() => [[]]);
+          return { ...day, exercises: exercises || [] };
+        })
+      );
+      return res.json({ data: { ...plan, days: nestedDays } });
+    }
+
+    return res.json({ data: null });
+  } catch (error) {
+    console.warn(`[getWorkoutPlanForClient Warning] ${error.message}`);
+    return res.json({ data: null });
+  }
+};
+
+const publishWorkoutPlan = async (req, res, next) => {
+  const { client_id, title, split_type, days, workout_days } = req.body;
+  const trainerId = req.user ? req.user.id : null;
+
+  if (!trainerId) {
+    return res.status(401).json({ message: 'Unauthorized session' });
+  }
+
+  if (!client_id) {
+    return res.status(400).json({ message: 'Client ID is required' });
+  }
+
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    const planCuid = 'plan_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+    await connection.query(
+      `INSERT INTO workout_plans (id, trainer_id, client_id, title, split_type, created_at)
+       VALUES (?, ?, ?, ?, ?, NOW())`,
+      [planCuid, trainerId, client_id, title || 'Custom Workout Plan', split_type || 'Custom Split']
+    );
+
+    const daysList = days || workout_days || [];
+    for (let i = 0; i < daysList.length; i++) {
+      const d = daysList[i];
+      const dayCuid = 'day_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+      await connection.query(
+        `INSERT INTO workout_days (id, plan_id, day_number, day_name, focus)
+         VALUES (?, ?, ?, ?, ?)`,
+        [dayCuid, planCuid, i + 1, d.day_name || `Day ${i + 1}`, d.focus || 'Training']
+      );
+
+      const exList = d.exercises || [];
+      for (let j = 0; j < exList.length; j++) {
+        const ex = exList[j];
+        const exCuid = 'wde_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+        await connection.query(
+          `INSERT INTO workout_day_exercises (id, day_id, exercise_id, sets, reps, order_index)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [exCuid, dayCuid, ex.exercise_id || ex.id || 'ex_custom', parseInt(ex.sets) || 4, String(ex.reps || '12 reps'), j + 1]
+        );
+      }
+    }
+
+    await connection.commit();
+    return res.status(201).json({
+      message: 'Workout plan created and published successfully!',
+      plan_id: planCuid
+    });
+  } catch (err) {
+    await connection.rollback();
+    console.error(`[publishWorkoutPlan Error] ${err.message}`);
+    return res.status(500).json({ message: 'Failed to publish workout plan' });
+  } finally {
+    connection.release();
   }
 };
 
@@ -99,4 +196,10 @@ const getWorkoutHistory = async (req, res, next) => {
   }
 };
 
-module.exports = { getWorkoutPlan, logWorkout, getWorkoutHistory };
+module.exports = {
+  getWorkoutPlan,
+  getWorkoutPlanForClient,
+  publishWorkoutPlan,
+  logWorkout,
+  getWorkoutHistory
+};

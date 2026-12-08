@@ -1,46 +1,29 @@
 // macromate-backend/index.js
+require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const dotenv = require('dotenv');
-const fs = require('fs');
 const path = require('path');
-
-// Load environment variables
-dotenv.config();
+const fs = require('fs');
 
 const app = express();
 
-// Request Logging Middleware
-app.use((req, res, next) => {
-  console.log(`${new Date().toISOString()} - ${req.method} ${req.url} from ${req.ip}`);
-  next();
-});
-
-// Middleware
+// Enable CORS & JSON Parsing
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Ensure uploads directory exists (safely for serverless environments)
+// Ensure upload directories exist safely in serverless & local environments
 try {
-  const uploadDir = path.join('/tmp', 'blood_reports');
+  const uploadDir = path.join('/tmp', 'uploads');
   if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
   }
-  app.use('/uploads', express.static(uploadDir));
 } catch (e) {
-  console.log('Upload directory warning:', e.message);
+  console.warn('[Directory Init Warning]', e.message);
 }
 
-// Root Route Welcome Handler
-app.get('/', (req, res) => {
-  res.json({
-    name: 'Vyayamai Backend API',
-    version: '1.0.0',
-    status: 'online',
-    health_check: '/api/health',
-    timestamp: new Date()
-  });
-});
+// Serve uploaded files statically
+app.use('/uploads', express.static(path.join('/tmp', 'uploads')));
 
 // Import Routes
 const authRoutes = require('./routes/authRoutes');
@@ -58,26 +41,24 @@ const messageRoutes = require('./routes/messageRoutes');
 const appointmentRoutes = require('./routes/appointmentRoutes');
 const integrationRoutes = require('./routes/integrationRoutes');
 
-// Mount Routes
+// Mount Routes & Aliases
 app.use('/api/auth', authRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/health', healthRoutes);
+app.use('/api/health-metrics', healthRoutes);
 app.use('/api/nutrition', nutritionRoutes);
 app.use('/api/workout', workoutRoutes);
+app.use('/api/workouts', workoutRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/attendance', attendanceRoutes);
 app.use('/api/memberships', membershipRoutes);
 app.use('/api/trainers', trainerDiscoveryRoutes);
 app.use('/api/diet', dietRoutes);
+app.use('/api/diet-plans', dietRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/api/appointments', appointmentRoutes);
 app.use('/api/integration', integrationRoutes);
 app.use('/api', trainerApiRoutes);
-
-// Health Check
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', brand: 'Vyayamai', timestamp: new Date() });
-});
 
 // Global Error Handler
 app.use((err, req, res, next) => {

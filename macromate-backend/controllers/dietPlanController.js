@@ -27,11 +27,46 @@ const getDietPlan = async (req, res, next) => {
       });
     }
 
-    // Genuine empty state if no diet plan assigned yet
     return res.json({ data: null });
   } catch (err) {
     console.error(`[getDietPlan Error] ${err.message}`);
     return res.status(500).json({ message: 'Failed to retrieve diet plan' });
+  }
+};
+
+const getDietPlanForClient = async (req, res, next) => {
+  try {
+    const targetClientId = req.params.clientId || req.params.id || req.query.client_id;
+    if (!targetClientId) {
+      return res.status(400).json({ message: 'Client ID is required' });
+    }
+
+    const [rows] = await db.query(
+      `SELECT dp.*, u_t.name as trainer_name, u_t.email as trainer_email
+       FROM diet_plans dp
+       LEFT JOIN users u_t ON dp.trainer_id = u_t.id
+       WHERE dp.client_id = ?
+       ORDER BY dp.id DESC LIMIT 1`,
+      [targetClientId]
+    ).catch(e => {
+      console.warn(`[getDietPlanForClient Warning] ${e.message}`);
+      return [[]];
+    });
+
+    if (rows && rows.length > 0) {
+      const plan = rows[0];
+      return res.json({
+        data: {
+          ...plan,
+          meal_schedule: typeof plan.meal_schedule === 'string' ? JSON.parse(plan.meal_schedule) : (plan.meal_schedule || [])
+        }
+      });
+    }
+
+    return res.json({ data: null });
+  } catch (err) {
+    console.warn(`[getDietPlanForClient Catch Warning] ${err.message}`);
+    return res.json({ data: null });
   }
 };
 
@@ -75,5 +110,6 @@ const publishDietPlan = async (req, res, next) => {
 
 module.exports = {
   getDietPlan,
+  getDietPlanForClient,
   publishDietPlan,
 };
