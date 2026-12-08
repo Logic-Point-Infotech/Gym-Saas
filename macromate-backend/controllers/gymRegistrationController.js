@@ -14,15 +14,28 @@ const { generateApiKeyPair } = require('../utils/apiKeyGenerator');
  * POST /api/integration/gyms/register
  */
 const registerGym = async (req, res) => {
-  // 1. Verify Bootstrap Registration Secret Header (with robust fallback default)
+  // 1. Verify Bootstrap Registration Secret (flexible header, bearer, or body inspection)
   const bootstrapSecret = (process.env.GYM_REGISTRATION_BOOTSTRAP_SECRET || 'macromate_gym_bootstrap_secret_2026_xyz').trim();
-  const providedSecret = (req.headers['x-gym-registration-secret'] || req.headers['x-bootstrap-secret'] || '').trim();
+
+  let providedSecret = (
+    req.headers['x-gym-registration-secret'] ||
+    req.headers['x-bootstrap-secret'] ||
+    req.headers['x-api-key'] ||
+    req.body?.bootstrapSecret ||
+    req.body?.registrationSecret ||
+    req.body?.secret ||
+    ''
+  ).toString().trim();
+
+  if (!providedSecret && req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+    providedSecret = req.headers.authorization.split(' ')[1].trim();
+  }
 
   if (!providedSecret || providedSecret !== bootstrapSecret) {
     console.warn(`[registerGym Warning] Unauthorized gym registration attempt with invalid bootstrap secret from IP ${req.ip}`);
     return res.status(401).json({
       success: false,
-      message: 'Unauthorized: Invalid or missing X-Gym-Registration-Secret header.'
+      message: 'Unauthorized: Invalid or missing registration bootstrap secret.'
     });
   }
 
@@ -41,9 +54,9 @@ const registerGym = async (req, res) => {
     logo_url,
     logoUrl,
     slug
-  } = req.body;
+  } = req.body || {};
 
-  const cleanName = (name || '').trim();
+  const cleanName = (name || '').toString().trim();
   if (!cleanName) {
     return res.status(400).json({
       success: false,
@@ -51,11 +64,12 @@ const registerGym = async (req, res) => {
     });
   }
 
-  // Allow caller to pass a custom Gym ID (e.g. from GymNexus-AI) or auto-generate one
+  // Sanitize supplied Gym ID or auto-generate one
   const timestamp = Date.now();
   const randomHex = crypto.randomBytes(4).toString('hex');
   const suppliedId = (id || bodyGymId || bodyGym_Id || '').toString().trim();
-  const gymId = suppliedId || `gym_${timestamp}_${randomHex}`;
+  const cleanSuppliedId = suppliedId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const gymId = cleanSuppliedId || `gym_${timestamp}_${randomHex}`;
 
   // 3. Execute Single Database Transaction
   const connection = await db.getConnection();
@@ -73,21 +87,34 @@ const registerGym = async (req, res) => {
 
     const ownerName = `${cleanName} Owner`;
 
-    // A. Create Gym-Specific Shared Owner in users table (gym_id = NULL during initial user creation)
-    await connection.query(
-      `INSERT INTO users (
-        id, name, email, password_hash, role, member_id, gym_id,
-        status, approval_status, onboarding_completed, is_email_verified, is_deleted,
-        created_at, updated_at
-      ) VALUES (
-        ?, ?, ?, ?, 'ADMIN', ?, NULL,
-        'ACTIVE', 'APPROVED', false, false, false,
-        NOW(), NOW()
-      ) ON CONFLICT (id) DO NOTHING`,
-      [ownerId, ownerName, ownerEmail, passwordHash, memberId]
+    // A. Check if owner record already exists for this gym
+    const [existingOwners] = await connection.query(
+      'SELECT id, member_id FROM users WHERE id = ? OR email = ?',
+      [ownerId, ownerEmail]
     );
 
-    // B. Create Gym Record in gyms table referencing created ownerId
+    let finalOwnerId = ownerId;
+    let finalMemberId = memberId;
+
+    if (existingOwners && existingOwners.length > 0) {
+      finalOwnerId = existingOwners[0].id;
+      finalMemberId = existingOwners[0].member_id || memberId;
+    } else {
+      await connection.query(
+        `INSERT INTO users (
+          id, name, email, password_hash, role, member_id, gym_id,
+          status, approval_status, onboarding_completed, is_email_verified, is_deleted,
+          created_at, updated_at
+        ) VALUES (
+          ?, ?, ?, ?, 'ADMIN', ?, NULL,
+          'ACTIVE', 'APPROVED', false, false, false,
+          NOW(), NOW()
+        )`,
+        [ownerId, ownerName, ownerEmail, passwordHash, memberId]
+      );
+    }
+
+    // B. Create/UPSERT Gym Record in gyms table referencing ownerId
     await connection.query(
       `INSERT INTO gyms (
         id, name, owner_id, email, phone, address, city, state, pincode, logo_url, slug,
@@ -109,22 +136,22 @@ const registerGym = async (req, res) => {
       [
         gymId,
         cleanName,
-        ownerId,
-        (email || '').trim() || null,
-        (phone || '').trim() || null,
-        (address || '').trim() || null,
-        (city || '').trim() || null,
-        (state || '').trim() || null,
-        (pincode || '').trim() || null,
-        (logo_url || logoUrl || '').trim() || null,
-        (slug || '').trim() || null
+        finalOwnerId,
+        (email || '').toString().trim() || null,
+        (phone || '').toString().trim() || null,
+        (address || '').toString().trim() || null,
+        (city || '').toString().trim() || null,
+        (state || '').toString().trim() || null,
+        (pincode || '').toString().trim() || null,
+        (logo_url || logoUrl || '').toString().trim() || null,
+        (slug || '').toString().trim() || null
       ]
     );
 
     // C. Associate owner's users.gym_id to created gymId
     await connection.query(
       'UPDATE users SET gym_id = ? WHERE id = ?',
-      [gymId, ownerId]
+      [gymId, finalOwnerId]
     );
 
     // D. Generate Integration API Key Pair using existing generateApiKeyPair() utility
@@ -138,7 +165,7 @@ const registerGym = async (req, res) => {
       ) VALUES (
         ?, ?, ?, ?, ?, TRUE, NOW()
       )`,
-      [keyId, keyHash, gymId, ownerId, keyName]
+      [keyId, keyHash, gymId, finalOwnerId, keyName]
     );
 
     await connection.commit();
@@ -149,14 +176,14 @@ const registerGym = async (req, res) => {
       gym: {
         id: gymId,
         name: cleanName,
-        ownerId,
-        email: (email || '').trim() || null,
-        phone: (phone || '').trim() || null,
-        address: (address || '').trim() || null,
-        city: (city || '').trim() || null,
-        state: (state || '').trim() || null,
-        pincode: (pincode || '').trim() || null,
-        logoUrl: (logo_url || logoUrl || '').trim() || null,
+        ownerId: finalOwnerId,
+        email: (email || '').toString().trim() || null,
+        phone: (phone || '').toString().trim() || null,
+        address: (address || '').toString().trim() || null,
+        city: (city || '').toString().trim() || null,
+        state: (state || '').toString().trim() || null,
+        pincode: (pincode || '').toString().trim() || null,
+        logoUrl: (logo_url || logoUrl || '').toString().trim() || null,
         status: 'ACTIVE',
         plan: 'PRO'
       },
@@ -166,15 +193,15 @@ const registerGym = async (req, res) => {
         name: keyName
       },
       owner: {
-        id: ownerId,
+        id: finalOwnerId,
         email: ownerEmail,
-        memberId,
+        memberId: finalMemberId,
         role: 'ADMIN'
       }
     });
   } catch (err) {
     await connection.rollback();
-    console.error(`[registerGym Error] ${err.message}`);
+    console.error(`[registerGym Error] ${err.stack || err.message}`);
     return res.status(500).json({
       success: false,
       message: 'Failed to complete gym registration on database.',
