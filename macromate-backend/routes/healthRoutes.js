@@ -11,17 +11,31 @@ const storage = multer.diskStorage({
     cb(null, 'uploads/blood_reports/');
   },
   filename: (req, file, cb) => {
-    cb(null, `${req.user.id}_${Date.now()}${path.extname(file.originalname)}`);
+    cb(null, `${req.user.id}_${Date.now()}${path.extname(file.originalname || 'report.jpg')}`);
   },
 });
+
+const allowedMimeTypes = [
+  'application/pdf',
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/bmp',
+  'application/octet-stream'
+];
 
 const upload = multer({
   storage,
   fileFilter: (req, file, cb) => {
-    if (file.mimetype === 'application/pdf') {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const mime = (file.mimetype || '').toLowerCase();
+    const allowedExts = ['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.bmp'];
+
+    if (allowedMimeTypes.includes(mime) || allowedExts.includes(ext) || !ext) {
       cb(null, true);
     } else {
-      cb(new Error('Only PDF files are allowed'), false);
+      cb(new Error('Invalid file type. Please upload a PDF document or lab report photo (JPG, PNG, WEBP).'), false);
     }
   },
 });
