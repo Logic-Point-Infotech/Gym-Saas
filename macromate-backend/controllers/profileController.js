@@ -10,11 +10,13 @@ const getProfile = async (req, res, next) => {
 
     const [rows] = await db.query(
       `SELECT u.id, u.name, u.email, u.phone, u.avatar_url as profile_photo_url, u.member_id, u.role, u.gym_id,
+              g.name as gym_name,
               cp.age, cp.gender, cp.height_cm, cp.weight_kg, cp.bmi, cp.fitness_goal,
               cp.dietary_preference, cp.activity_level, cp.daily_calorie_target,
               m.status as membership_status,
               t.name as trainer_name, t.email as trainer_email
        FROM users u
+       LEFT JOIN gyms g ON u.gym_id = g.id
        LEFT JOIN client_profiles cp ON u.id = cp.client_id
        LEFT JOIN memberships m ON u.id = m.client_id AND m.status = 'active'
        LEFT JOIN trainer_allocations ta ON u.id = ta.client_id AND ta.is_active = true
@@ -25,10 +27,13 @@ const getProfile = async (req, res, next) => {
 
     if (rows && rows.length > 0) {
       const u = rows[0];
+      const gymName = u.gym_name || (u.gym_id ? 'Active Gym' : null);
       return res.json({
         ...u,
         role: (u.role || '').toLowerCase(),
         gym_id: u.gym_id || null,
+        gym_name: gymName,
+        gymName: gymName,
         phone: u.phone || '+91 9876543210',
         plan_name: u.gym_id ? 'Active Gym Membership' : null,
         trainer_name: u.gym_id ? (u.trainer_name || 'Assigned Coach') : null,
@@ -92,17 +97,28 @@ const getMemberHistory = async (req, res, next) => {
       return res.status(401).json({ message: 'Unauthorized session' });
     }
 
-    // 1. Memberships
+    // 1. Gym Association History (Recruitment & Disassociation history)
+    let [associations] = await db.query(
+      `SELECT gah.id, g.name as gym_name, gah.gym_id, gah.role, gah.joined_at, gah.left_at, gah.status
+       FROM gym_associations_history gah
+       LEFT JOIN gyms g ON gah.gym_id = g.id
+       WHERE gah.user_id = ?
+       ORDER BY gah.joined_at DESC`,
+      [userId]
+    ).catch(() => [[]]);
+
+    // 2. Memberships
     let [memberships] = await db.query(
-      `SELECT m.id, 'Vyayamai Gym Membership' as plan_name, 'Vyayamai Fitness Center' as gym_name,
+      `SELECT m.id, COALESCE(m."planName", 'Vyayamai Gym Membership') as plan_name, COALESCE(g.name, 'Vyayamai Fitness Center') as gym_name,
               m.start_date, m.end_date, m.status
        FROM memberships m
+       LEFT JOIN gyms g ON m.gym_id = g.id
        WHERE m.client_id = ?
        ORDER BY m.start_date DESC`,
       [userId]
-    );
+    ).catch(() => [[]]);
 
-    // 2. Trainer allocations
+    // 3. Trainer allocations
     let [trainerHistory] = await db.query(
       `SELECT ta.id, t.name as trainer_name, NOW() as from_date,
               CASE WHEN ta.is_active = TRUE THEN 'Present' ELSE 'Ended' END as to_date
@@ -111,36 +127,36 @@ const getMemberHistory = async (req, res, next) => {
        WHERE ta.client_id = ?
        ORDER BY ta.id DESC`,
       [userId]
-    );
+    ).catch(() => [[]]);
 
-    // 3. Health Metrics
+    // 4. Health Metrics
     let [healthMetrics] = await db.query(
       `SELECT id, weight_kg, bmi, body_fat_percent as body_fat_percentage, notes, recorded_at
        FROM client_health_metrics
        WHERE client_id = ?
        ORDER BY recorded_at DESC LIMIT 10`,
       [userId]
-    );
+    ).catch(() => [[]]);
 
-    // 4. Daily Nutrition Logs
+    // 5. Daily Nutrition Logs
     let [nutritionSummary] = await db.query(
       `SELECT log_date, total_calories, total_protein, total_carbs, total_fat
        FROM daily_nutrition_logs
        WHERE client_id = ?
        ORDER BY log_date DESC LIMIT 30`,
       [userId]
-    );
+    ).catch(() => [[]]);
 
-    // 5. Blood Report Documents
+    // 6. Blood Report Documents
     let [bloodDocs] = await db.query(
       `SELECT id, recorded_at
        FROM client_health_metrics
        WHERE client_id = ? AND blood_report_json IS NOT NULL
        ORDER BY recorded_at DESC`,
       [userId]
-    );
+    ).catch(() => [[]]);
 
-    // 6. Complete Workout History
+    // 7. Complete Workout History
     let [workoutHistory] = await db.query(
       `SELECT wl.id, wl.logged_date, 45 as duration_minutes, wl.notes,
               COALESCE(wl.notes, 'Hypertrophy Training Session') as day_focus,
@@ -150,9 +166,9 @@ const getMemberHistory = async (req, res, next) => {
        WHERE wl.client_id = ?
        ORDER BY wl.logged_date DESC LIMIT 30`,
       [userId]
-    );
+    ).catch(() => [[]]);
 
-    // 7. Recent Workouts — Last 5 Days
+    // 8. Recent Workouts — Last 5 Days
     let [recentWorkouts5Days] = await db.query(
       `SELECT wl.id, wl.logged_date, 45 as duration_minutes, wl.notes,
               COALESCE(wl.notes, 'Hypertrophy Training Session') as day_focus,
@@ -162,12 +178,13 @@ const getMemberHistory = async (req, res, next) => {
        WHERE wl.client_id = ? AND wl.logged_date >= CURRENT_DATE - INTERVAL '5 days'
        ORDER BY wl.logged_date DESC`,
       [userId]
-    );
+    ).catch(() => [[]]);
 
-    const hasHistory = ((memberships || []).length > 0 || (trainerHistory || []).length > 0 || (workoutHistory || []).length > 0);
+    const hasHistory = ((associations || []).length > 0 || (memberships || []).length > 0 || (trainerHistory || []).length > 0 || (workoutHistory || []).length > 0);
 
     return res.json({
       is_former_member: hasHistory,
+      associations: associations || [],
       memberships: memberships || [],
       trainer_history: trainerHistory || [],
       health_metrics: healthMetrics || [],
@@ -180,6 +197,7 @@ const getMemberHistory = async (req, res, next) => {
     console.error(`[getMemberHistory Error] ${error.message}`);
     return res.json({
       is_former_member: false,
+      associations: [],
       memberships: [],
       trainer_history: [],
       health_metrics: [],

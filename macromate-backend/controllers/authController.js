@@ -274,10 +274,11 @@ const getMe = async (req, res, next) => {
     }
 
     const [rows] = await db.query(
-      `SELECT u.id, u.name, u.email, u.role, u.member_id, u.gym_id,
+      `SELECT u.id, u.name, u.email, u.role, u.member_id, u.gym_id, g.name as gym_name,
               cp.age, cp.gender, cp.height_cm, cp.weight_kg, cp.bmi, cp.fitness_goal,
               tp.specialization, tp.experience_years, tp.bio
        FROM users u
+       LEFT JOIN gyms g ON u.gym_id = g.id
        LEFT JOIN client_profiles cp ON u.id = cp.client_id
        LEFT JOIN trainer_profiles tp ON u.id = tp.trainer_id
        WHERE u.id = ?`,
@@ -291,6 +292,8 @@ const getMe = async (req, res, next) => {
           ...u,
           role: (u.role || '').toLowerCase(),
           gym_id: u.gym_id || null,
+          gym_name: u.gym_name || (u.gym_id ? 'Active Gym' : null),
+          gymName: u.gym_name || (u.gym_id ? 'Active Gym' : null),
         },
       });
     }
