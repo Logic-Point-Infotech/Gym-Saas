@@ -1,10 +1,11 @@
 // src/api/trainerDiscoveryApi.js
 import client from './client';
 
-export const getTrainersApi = async (search = '', specialization = '') => {
+export const getTrainersApi = async (search = '', gymId = '', specialization = '') => {
   let url = '/trainers';
   const params = [];
   if (search) params.push(`search=${encodeURIComponent(search)}`);
+  if (gymId) params.push(`gym_id=${encodeURIComponent(gymId)}`);
   if (specialization) params.push(`specialization=${encodeURIComponent(specialization)}`);
   if (params.length > 0) url += `?${params.join('&')}`;
 

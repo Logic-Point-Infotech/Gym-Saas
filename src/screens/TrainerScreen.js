@@ -1,6 +1,6 @@
 // src/screens/TrainerScreen.js
 import React, { useState, useEffect, useContext, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert, Modal } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert, Modal, RefreshControl } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
 import { SIZES } from '../constants/theme';
@@ -55,9 +55,11 @@ const TrainerScreen = ({ navigation }) => {
       }
 
       // Fetch gym-scoped trainers for discovery if unassigned
-      if (accountState === CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_UNASSIGNED && prof?.gym_id) {
-        const trainersRes = await getTrainersApi('', prof.gym_id).catch(() => ({ data: [] }));
-        setAvailableTrainers(trainersRes?.data || []);
+      if (accountState === CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_UNASSIGNED) {
+        const targetGymId = prof?.gym_id || user?.gym_id || '';
+        const trainersRes = await getTrainersApi('', targetGymId).catch(() => ({ data: [] }));
+        const list = Array.isArray(trainersRes?.data) ? trainersRes.data : (Array.isArray(trainersRes) ? trainersRes : []);
+        setAvailableTrainers(list);
       }
     } catch (err) {
       console.warn('[TrainerScreen Fetch Error]', err.message);
@@ -65,7 +67,7 @@ const TrainerScreen = ({ navigation }) => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [clientId]);
+  }, [clientId, user?.gym_id]);
 
   useEffect(() => {
     fetchData();
@@ -80,13 +82,18 @@ const TrainerScreen = ({ navigation }) => {
 
   const handleSearch = async (text) => {
     setSearchQuery(text);
-    if (profile?.gym_id) {
-      const trainersRes = await getTrainersApi(text, profile.gym_id).catch(() => ({ data: [] }));
-      setAvailableTrainers(trainersRes?.data || []);
+    try {
+      const targetGymId = profile?.gym_id || user?.gym_id || '';
+      const trainersRes = await getTrainersApi(text, targetGymId).catch(() => ({ data: [] }));
+      const list = Array.isArray(trainersRes?.data) ? trainersRes.data : (Array.isArray(trainersRes) ? trainersRes : []);
+      setAvailableTrainers(list);
+    } catch (err) {
+      console.warn('[Trainer Search Error]', err.message);
     }
   };
 
   const confirmAndAssignTrainer = (trainer) => {
+    if (!trainer) return;
     Alert.alert(
       'Confirm Trainer Selection',
       `Do you want to select ${trainer.name} (${trainer.specialization || 'Certified Coach'}) as your personal trainer?`,
@@ -98,14 +105,14 @@ const TrainerScreen = ({ navigation }) => {
   };
 
   const executeTrainerAssignment = async (trainer) => {
-    if (isAssigning) return;
+    if (isAssigning || !trainer) return;
     setIsAssigning(true);
     try {
       const trainerIdToRequest = trainer.id || trainer.trainer_id;
       const res = await requestTrainerAssignmentApi(trainerIdToRequest);
       setIsAssigning(false);
       setSelectedDetailTrainer(null);
-      Alert.alert('Trainer Assigned ✨', res.message || `${trainer.name} is now your assigned coach.`);
+      Alert.alert('Trainer Assigned ✨', res?.message || `${trainer.name} is now your assigned coach.`);
       fetchData();
     } catch (err) {
       setIsAssigning(false);
@@ -147,7 +154,7 @@ const TrainerScreen = ({ navigation }) => {
       >
         <MembershipActivationCard
           featureName="Personal Trainer Discovery & Coaching"
-          onActivate={() => navigation?.navigate('Memberships')}
+          onActivate={() => navigation?.navigate('Membership')}
         />
       </ScrollView>
     );
@@ -174,7 +181,7 @@ const TrainerScreen = ({ navigation }) => {
             </Text>
             <TouchableOpacity
               style={[styles.upgradeBtn, { backgroundColor: theme.primary }]}
-              onPress={() => navigation?.navigate('Memberships')}
+              onPress={() => navigation?.navigate('Membership')}
             >
               <Text style={[styles.upgradeBtnText, { color: theme.onPrimary }]}>Upgrade Membership</Text>
             </TouchableOpacity>
@@ -186,6 +193,8 @@ const TrainerScreen = ({ navigation }) => {
 
   // 3. ACTIVE MEMBERSHIP — WITH TRAINER OPTION, BUT UNASSIGNED (TRAINER DISCOVERY)
   if (accountState === CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_UNASSIGNED) {
+    const trainerList = Array.isArray(availableTrainers) ? availableTrainers : [];
+
     return (
       <View style={[styles.container, { backgroundColor: theme.background }]}>
         <View style={styles.header}>
@@ -213,9 +222,9 @@ const TrainerScreen = ({ navigation }) => {
           contentContainerStyle={styles.scrollContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
         >
-          {availableTrainers.length > 0 ? (
-            availableTrainers.map(t => (
-              <View key={t.id || t.trainer_id} style={[styles.trainerCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          {trainerList.length > 0 ? (
+            trainerList.map(t => (
+              <View key={t.id || t.trainer_id || Math.random().toString()} style={[styles.trainerCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
                 <TouchableOpacity
                   style={styles.trainerCardMain}
                   onPress={() => setSelectedDetailTrainer(t)}
@@ -226,9 +235,9 @@ const TrainerScreen = ({ navigation }) => {
 
                   <View style={{ flex: 1, marginLeft: 12 }}>
                     <Text style={[styles.trainerCardName, { color: theme.heading }]}>{t.name}</Text>
-                    <Text style={[styles.trainerCardSpec, { color: theme.primary }]}>{t.specialization}</Text>
+                    <Text style={[styles.trainerCardSpec, { color: theme.primary }]}>{t.specialization || 'Certified Personal Coach'}</Text>
                     <Text style={[styles.trainerCardExp, { color: theme.textSecondary }]}>
-                      ID: {t.trainer_id || 'Coach'} • {t.experience_years} Years Exp.
+                      ID: {t.trainer_id || t.id || 'Coach'} • {t.experience_years || 5} Years Exp.
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -248,7 +257,7 @@ const TrainerScreen = ({ navigation }) => {
               <MaterialCommunityIcons name="account-search-outline" size={48} color={theme.muted} />
               <Text style={[styles.emptyTitle, { color: theme.heading }]}>No Trainers Found</Text>
               <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
-                No personal trainers are currently available in your gym. Please check back soon or contact your gym owner.
+                No personal trainers match your search in your gym. Please check back soon or contact your gym owner.
               </Text>
             </View>
           )}
