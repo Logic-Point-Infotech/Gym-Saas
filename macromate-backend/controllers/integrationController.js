@@ -18,6 +18,7 @@ const recruitMemberIntegration = async (req, res, next) => {
   if (!derivedGymId) {
     return res.status(401).json({
       success: false,
+      ok: false,
       status: "error",
       message: 'Not authorized: Missing authenticated gym identity context'
     });
@@ -26,6 +27,7 @@ const recruitMemberIntegration = async (req, res, next) => {
   if (!cleanMemberId) {
     return res.status(400).json({
       success: false,
+      ok: false,
       status: "error",
       message: 'Permanent memberId is required for recruitment'
     });
@@ -34,6 +36,7 @@ const recruitMemberIntegration = async (req, res, next) => {
   if (cleanExpectedRole && !['CLIENT', 'TRAINER'].includes(cleanExpectedRole)) {
     return res.status(400).json({
       success: false,
+      ok: false,
       status: "error",
       message: "Invalid expectedRole. Must be 'CLIENT' or 'TRAINER'"
     });
@@ -49,6 +52,7 @@ const recruitMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(400).json({
         success: false,
+        ok: false,
         status: "error",
         message: `Invalid Gym ID: Gym '${derivedGymId}' does not exist in database.`
       });
@@ -64,6 +68,7 @@ const recruitMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(404).json({
         success: false,
+        ok: false,
         status: "error",
         message: `No member found with Member ID '${cleanMemberId}'`
       });
@@ -77,6 +82,7 @@ const recruitMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(400).json({
         success: false,
+        ok: false,
         status: "error",
         message: `Member account '${cleanMemberId}' is ${user.status}. Cannot recruit inactive accounts.`,
         userRole,
@@ -89,6 +95,7 @@ const recruitMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(400).json({
         success: false,
+        ok: false,
         status: "error",
         message: `Role mismatch: Member ID '${cleanMemberId}' belongs to a ${userRole}, but expected role is ${cleanExpectedRole}.`,
         userRole,
@@ -97,28 +104,44 @@ const recruitMemberIntegration = async (req, res, next) => {
       });
     }
 
+    const memberObj = {
+      id: user.id,
+      userId: user.id,
+      user_id: user.id,
+      clientId: user.id,
+      client_id: user.id,
+      name: user.name,
+      email: user.email,
+      role: userRole,
+      memberId: user.member_id,
+      member_id: user.member_id,
+      gymId: derivedGymId,
+      gym_id: derivedGymId,
+      phone: user.phone || '',
+      avatarUrl: user.avatar_url || ''
+    };
+
     // Idempotency check: Already recruited in exact same gym
     if (user.gym_id === derivedGymId) {
       await connection.commit();
-      const memberObj = {
-        id: user.id,
-        name: user.name,
-        email: user.email,
+      return res.status(200).json({
+        success: true,
+        ok: true,
+        status: "success",
+        code: 200,
+        recruited: true,
+        isNewRecruit: false,
+        message: `Member '${user.name}' (${userRole}) successfully recruited into Gym '${derivedGymId}'`,
+        userRole,
         role: userRole,
         memberId: user.member_id,
         member_id: user.member_id,
         gymId: derivedGymId,
         gym_id: derivedGymId,
-        phone: user.phone || '',
-        avatarUrl: user.avatar_url || ''
-      };
-      return res.status(200).json({
-        success: true,
-        status: "success",
-        code: 200,
-        message: `Member '${user.name}' (${userRole}) successfully recruited into Gym '${derivedGymId}'`,
-        userRole,
-        role: userRole,
+        userId: user.id,
+        user_id: user.id,
+        clientId: user.id,
+        client_id: user.id,
         member: memberObj,
         user: memberObj,
         client: memberObj,
@@ -131,6 +154,7 @@ const recruitMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(409).json({
         success: false,
+        ok: false,
         status: "error",
         message: `Member '${cleanMemberId}' is currently active in another gym ('${user.gym_id}'). Disassociate from previous gym first.`,
         userRole,
@@ -178,26 +202,24 @@ const recruitMemberIntegration = async (req, res, next) => {
 
     await connection.commit();
 
-    const memberObj = {
-      id: user.id,
-      name: user.name,
-      email: user.email,
+    return res.status(200).json({
+      success: true,
+      ok: true,
+      status: "success",
+      code: 200,
+      recruited: true,
+      isNewRecruit: true,
+      message: `Member '${user.name}' (${userRole}) successfully recruited into Gym '${derivedGymId}'`,
+      userRole,
       role: userRole,
       memberId: user.member_id,
       member_id: user.member_id,
       gymId: derivedGymId,
       gym_id: derivedGymId,
-      phone: user.phone || '',
-      avatarUrl: user.avatar_url || ''
-    };
-
-    return res.status(200).json({
-      success: true,
-      status: "success",
-      code: 200,
-      message: `Member '${user.name}' (${userRole}) successfully recruited into Gym '${derivedGymId}'`,
-      userRole,
-      role: userRole,
+      userId: user.id,
+      user_id: user.id,
+      clientId: user.id,
+      client_id: user.id,
       member: memberObj,
       user: memberObj,
       client: memberObj,
@@ -208,6 +230,7 @@ const recruitMemberIntegration = async (req, res, next) => {
     console.error(`[recruitMemberIntegration Error] ${err.message}`);
     return res.status(500).json({
       success: false,
+      ok: false,
       status: "error",
       message: 'Failed to complete member recruitment on backend'
     });
@@ -225,6 +248,7 @@ const disassociateMemberIntegration = async (req, res, next) => {
   if (!derivedGymId) {
     return res.status(401).json({
       success: false,
+      ok: false,
       status: "error",
       message: 'Not authorized: Missing authenticated gym identity context'
     });
@@ -233,6 +257,7 @@ const disassociateMemberIntegration = async (req, res, next) => {
   if (!cleanMemberId) {
     return res.status(400).json({
       success: false,
+      ok: false,
       status: "error",
       message: 'Permanent memberId is required for disassociation'
     });
@@ -251,6 +276,7 @@ const disassociateMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(404).json({
         success: false,
+        ok: false,
         status: "error",
         message: `No member found with Member ID '${cleanMemberId}'`
       });
@@ -264,6 +290,7 @@ const disassociateMemberIntegration = async (req, res, next) => {
       await connection.rollback();
       return res.status(403).json({
         success: false,
+        ok: false,
         status: "error",
         message: `Unauthorized: Member '${cleanMemberId}' belongs to a different gym ('${user.gym_id}').`,
         userRole,
@@ -321,9 +348,11 @@ const disassociateMemberIntegration = async (req, res, next) => {
 
     return res.status(200).json({
       success: true,
+      ok: true,
       status: "success",
       message: `Member '${user.name}' (${user.role}) successfully disassociated. Global account and history retained.`,
       memberId: user.member_id,
+      member_id: user.member_id,
       userRole,
       role: userRole
     });
@@ -332,6 +361,7 @@ const disassociateMemberIntegration = async (req, res, next) => {
     console.error(`[disassociateMemberIntegration Error] ${err.message}`);
     return res.status(500).json({
       success: false,
+      ok: false,
       status: "error",
       message: 'Failed to disassociate member on backend'
     });
@@ -349,6 +379,7 @@ const getMemberProfileIntegration = async (req, res, next) => {
   if (!cleanMemberId) {
     return res.status(400).json({
       success: false,
+      ok: false,
       status: "error",
       message: 'Member ID parameter is required'
     });
@@ -371,6 +402,7 @@ const getMemberProfileIntegration = async (req, res, next) => {
     if (!rows || rows.length === 0) {
       return res.status(404).json({
         success: false,
+        ok: false,
         status: "error",
         message: `Member with ID '${cleanMemberId}' not found in this gym.`
       });
@@ -381,11 +413,17 @@ const getMemberProfileIntegration = async (req, res, next) => {
 
     const memberObj = {
       id: member.id,
+      userId: member.id,
+      user_id: member.id,
+      clientId: member.id,
+      client_id: member.id,
       name: member.name,
       email: member.email,
       role: userRole,
       memberId: member.memberId,
+      member_id: member.memberId,
       gymId: member.gymId || null,
+      gym_id: member.gymId || null,
       phone: member.phone || '',
       avatarUrl: member.avatarUrl || '',
       status: member.status || 'ACTIVE',
@@ -406,9 +444,18 @@ const getMemberProfileIntegration = async (req, res, next) => {
 
     return res.json({
       success: true,
+      ok: true,
       status: "success",
       userRole,
       role: userRole,
+      memberId: member.memberId,
+      member_id: member.memberId,
+      gymId: member.gymId || null,
+      gym_id: member.gymId || null,
+      userId: member.id,
+      user_id: member.id,
+      clientId: member.id,
+      client_id: member.id,
       member: memberObj,
       user: memberObj,
       client: memberObj,
@@ -418,6 +465,7 @@ const getMemberProfileIntegration = async (req, res, next) => {
     console.error(`[getMemberProfileIntegration Error] ${err.message}`);
     return res.status(500).json({
       success: false,
+      ok: false,
       status: "error",
       message: 'Failed to retrieve member profile'
     });
