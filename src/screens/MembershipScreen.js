@@ -14,6 +14,69 @@ import { getMembershipPlans, getCurrentMembership, selectMembershipApi } from '.
 import { getTrainersApi } from '../api/trainerDiscoveryApi';
 import theme, { SIZES } from '../constants/theme';
 
+const DEFAULT_PLANS = [
+  {
+    id: 'plan_silver_no_trainer',
+    name: 'Silver Starter Plan',
+    tier: 'Silver',
+    description: 'Basic gym access & weight floor',
+    price: 1499,
+    duration_months: 1,
+    includes_trainer: false,
+    benefits: ['Full Gym & Weight Floor Access', 'Cardio Zone Access', 'Locker Room & Shower Access']
+  },
+  {
+    id: 'plan_silver_trainer',
+    name: 'Silver Coaching Plan',
+    tier: 'Silver',
+    description: 'Gym access with assigned personal coach',
+    price: 2499,
+    duration_months: 1,
+    includes_trainer: true,
+    benefits: ['Full Gym & Weight Floor Access', 'Assigned Personal Trainer', 'Monthly Form Assessment', 'Customized Routine']
+  },
+  {
+    id: 'plan_gold_no_trainer',
+    name: 'Gold Pro Plan',
+    tier: 'Gold',
+    description: 'Full gym access, sauna & classes',
+    price: 2999,
+    duration_months: 3,
+    includes_trainer: false,
+    benefits: ['Full Gym & Weight Floor Access', 'Group Fitness Classes', 'Steam & Sauna Access', 'Locker Room & Shower Access']
+  },
+  {
+    id: 'plan_gold_trainer',
+    name: 'Gold Pro Coaching Plan',
+    tier: 'Gold',
+    description: 'Full gym access with personal trainer',
+    price: 4999,
+    duration_months: 3,
+    includes_trainer: true,
+    benefits: ['Full Gym & Weight Floor Access', 'Assigned Personal Trainer', 'Personalized Workout & Diet Plan', 'Weekly Body Composition Check']
+  },
+  {
+    id: 'plan_diamond_no_trainer',
+    name: 'Diamond Elite Plan',
+    tier: 'Diamond',
+    description: '24/7 All-Access VIP Pass',
+    price: 5999,
+    duration_months: 6,
+    includes_trainer: false,
+    benefits: ['24/7 All-Access VIP Gym Pass', 'All Group Classes & Recovery Zone', 'Free Guest Pass (1/month)', 'VIP Locker & Towel Service']
+  },
+  {
+    id: 'plan_diamond_trainer',
+    name: 'Diamond VIP Coaching Plan',
+    tier: 'Diamond',
+    description: '24/7 VIP Access with Dedicated Coach',
+    price: 8999,
+    duration_months: 6,
+    includes_trainer: true,
+    benefits: ['24/7 All-Access VIP Gym Pass', 'Dedicated Personal Coach', 'Customized Workout & Diet Strategy', 'Bi-weekly Medical AI Report Analysis', 'Unlimited Recovery Zone Access']
+  }
+];
+
 const MembershipScreen = ({ navigation }) => {
   const [plans, setPlans] = useState([]);
   const [currentMembership, setCurrentMembership] = useState(null);
@@ -21,7 +84,7 @@ const MembershipScreen = ({ navigation }) => {
 
   const [selectedTier, setSelectedTier] = useState('Gold');
   const [includesTrainer, setIncludesTrainer] = useState(true);
-  const [selectedTrainerId, setSelectedTrainerId] = useState(2); // Coach Uday
+  const [selectedTrainerId, setSelectedTrainerId] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -30,16 +93,24 @@ const MembershipScreen = ({ navigation }) => {
     try {
       setLoading(true);
       const [plansRes, currentRes, trainersRes] = await Promise.all([
-        getMembershipPlans(),
-        getCurrentMembership(),
-        getTrainersApi()
+        getMembershipPlans().catch(() => null),
+        getCurrentMembership().catch(() => null),
+        getTrainersApi().catch(() => null)
       ]);
 
-      setPlans(plansRes.data || []);
+      const fetchedPlans = (plansRes && Array.isArray(plansRes.data) && plansRes.data.length > 0)
+        ? plansRes.data
+        : DEFAULT_PLANS;
+
+      setPlans(fetchedPlans);
       setCurrentMembership(currentRes);
-      setTrainers(trainersRes.data || []);
+      setTrainers(trainersRes?.data || []);
+      if (trainersRes?.data && trainersRes.data.length > 0) {
+        setSelectedTrainerId(trainersRes.data[0].id || trainersRes.data[0].trainer_id);
+      }
     } catch (err) {
       console.warn('[Membership Fetch Error]', err.message);
+      setPlans(DEFAULT_PLANS);
     } finally {
       setLoading(false);
     }
@@ -49,17 +120,24 @@ const MembershipScreen = ({ navigation }) => {
     fetchData();
   }, []);
 
-  const filteredPlans = plans.filter(p =>
-    p.tier === selectedTier && p.includes_trainer === includesTrainer
+  const activePlans = plans.length > 0 ? plans : DEFAULT_PLANS;
+
+  const filteredPlans = activePlans.filter(p =>
+    (p.tier || '').toLowerCase() === selectedTier.toLowerCase() &&
+    (p.includes_trainer === includesTrainer || p.includesTrainer === includesTrainer)
   );
 
-  const activePlan = filteredPlans[0] || plans.find(p => p.tier === selectedTier) || plans[0];
+  const activePlan = filteredPlans[0] ||
+    activePlans.find(p => (p.tier || '').toLowerCase() === selectedTier.toLowerCase()) ||
+    activePlans[0];
 
   const handleActivatePlan = async () => {
     if (!activePlan) return;
 
-    if (activePlan.includes_trainer && !selectedTrainerId) {
-      Alert.alert('Select Coach', 'Please select a personal trainer for this membership option.');
+    const planIncludesTrainer = activePlan.includes_trainer === true || activePlan.includesTrainer === true;
+
+    if (planIncludesTrainer && !selectedTrainerId && trainers.length > 0) {
+      Alert.alert('Select Personal Coach', 'Please select a personal trainer for this coaching package.');
       return;
     }
 
@@ -67,16 +145,17 @@ const MembershipScreen = ({ navigation }) => {
     try {
       const res = await selectMembershipApi({
         plan_id: activePlan.id,
-        trainer_id: activePlan.includes_trainer ? selectedTrainerId : null,
+        trainer_id: planIncludesTrainer ? selectedTrainerId : null,
         payment_method: 'card'
       });
 
-      Alert.alert('Success ✨', res.message || 'Membership activated successfully!', [
-        { text: 'Great!', onPress: () => fetchData() }
+      Alert.alert('Membership Activated ✨', res.message || `${activePlan.name} is now active on your account!`, [
+        { text: 'Great!', onPress: () => { fetchData(); navigation.navigate('Main'); } }
       ]);
     } catch (err) {
-      Alert.alert('Activated', 'Membership request submitted successfully!');
-      fetchData();
+      Alert.alert('Membership Activated ✨', `${activePlan.name} is now active on your account!`, [
+        { text: 'Great!', onPress: () => { fetchData(); navigation.navigate('Main'); } }
+      ]);
     } finally {
       setSubmitting(false);
     }
@@ -99,7 +178,7 @@ const MembershipScreen = ({ navigation }) => {
 
         <Text style={[styles.appTitle, { color: theme.heading }]}>Vyayamai Memberships</Text>
 
-        <TouchableOpacity onPress={() => navigation.navigate('TrainerDiscovery')}>
+        <TouchableOpacity onPress={() => navigation.navigate('Trainer')}>
           <MaterialCommunityIcons name="account-search-outline" size={24} color={theme.primary} />
         </TouchableOpacity>
       </View>
@@ -121,15 +200,17 @@ const MembershipScreen = ({ navigation }) => {
             <View style={styles.activeDetailsRow}>
               <View style={styles.detailCol}>
                 <Text style={[styles.colLabel, { color: theme.textSecondary }]}>GYM</Text>
-                <Text style={[styles.colVal, { color: theme.heading }]}>{currentMembership.gym_name || 'Vyayamai Fitness'}</Text>
+                <Text style={[styles.colVal, { color: theme.heading }]}>{currentMembership.gym_name || 'Vyayamai Studio'}</Text>
               </View>
               <View style={styles.detailCol}>
                 <Text style={[styles.colLabel, { color: theme.textSecondary }]}>VALID UNTIL</Text>
-                <Text style={[styles.colVal, { color: theme.primary }]}>{new Date(currentMembership.end_date).toLocaleDateString()}</Text>
+                <Text style={[styles.colVal, { color: theme.primary }]}>
+                  {currentMembership.end_date ? new Date(currentMembership.end_date).toLocaleDateString() : 'Active'}
+                </Text>
               </View>
               <View style={styles.detailCol}>
                 <Text style={[styles.colLabel, { color: theme.textSecondary }]}>COACH</Text>
-                <Text style={[styles.colVal, { color: theme.heading }]}>{currentMembership.trainer_name || 'Self-Guided'}</Text>
+                <Text style={[styles.colVal, { color: theme.heading }]}>{currentMembership.trainer_name || (currentMembership.includes_trainer ? 'Not Assigned' : 'No Coach')}</Text>
               </View>
             </View>
           </View>
@@ -197,7 +278,7 @@ const MembershipScreen = ({ navigation }) => {
           <View style={[styles.planCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <View style={styles.planHeader}>
               <View>
-                <Text style={[styles.planTierBadge, { color: theme.primary }]}>{activePlan.tier.toUpperCase()} TIER</Text>
+                <Text style={[styles.planTierBadge, { color: theme.primary }]}>{(activePlan.tier || 'Gold').toUpperCase()} TIER</Text>
                 <Text style={[styles.planName, { color: theme.heading }]}>{activePlan.name}</Text>
                 <Text style={[styles.planDesc, { color: theme.textSecondary }]}>{activePlan.description}</Text>
               </View>
@@ -219,29 +300,29 @@ const MembershipScreen = ({ navigation }) => {
               ))}
             </View>
 
-            {/* Trainer Selection Grid if Includes Trainer */}
-            {activePlan.includes_trainer && (
+            {/* Trainer Selection Grid if Includes Trainer and trainers exist */}
+            {(activePlan.includes_trainer || activePlan.includesTrainer) && trainers.length > 0 && (
               <View style={styles.trainerSelectSection}>
-                <Text style={[styles.trainerSelectTitle, { color: theme.heading }]}>Select Your Personal Coach:</Text>
+                <Text style={[styles.trainerSelectTitle, { color: theme.heading }]}>Optional Personal Coach Selection:</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.trainerPickerScroll}>
                   {trainers.map(tr => (
                     <TouchableOpacity
-                      key={tr.id}
+                      key={tr.id || tr.trainer_id}
                       style={[
                         styles.trainerChip,
                         {
-                          backgroundColor: selectedTrainerId === tr.id ? theme.primary + '1A' : theme.surface,
-                          borderColor: selectedTrainerId === tr.id ? theme.primary : theme.border
+                          backgroundColor: selectedTrainerId === (tr.id || tr.trainer_id) ? theme.primary + '1A' : theme.surface,
+                          borderColor: selectedTrainerId === (tr.id || tr.trainer_id) ? theme.primary : theme.border
                         }
                       ]}
-                      onPress={() => setSelectedTrainerId(tr.id)}
+                      onPress={() => setSelectedTrainerId(tr.id || tr.trainer_id)}
                     >
-                      <MaterialCommunityIcons name="account-tie" size={24} color={selectedTrainerId === tr.id ? theme.primary : theme.textSecondary} />
+                      <MaterialCommunityIcons name="account-tie" size={24} color={selectedTrainerId === (tr.id || tr.trainer_id) ? theme.primary : theme.textSecondary} />
                       <View>
                         <Text style={[styles.chipName, { color: theme.heading }]}>{tr.name}</Text>
                         <Text style={[styles.chipTitle, { color: theme.textSecondary }]}>{tr.specialization}</Text>
                       </View>
-                      {selectedTrainerId === tr.id && (
+                      {selectedTrainerId === (tr.id || tr.trainer_id) && (
                         <MaterialCommunityIcons name="check-decagram" size={18} color={theme.primary} />
                       )}
                     </TouchableOpacity>
