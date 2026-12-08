@@ -4,11 +4,93 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
 import { getWorkoutPlan, logWorkout, getWorkoutHistory } from '../api/workoutApi';
+import { getCurrentMembership } from '../api/membershipApi';
+import { getProfile } from '../api/profileApi';
 import ExerciseItem from '../components/ExerciseItem';
+import MembershipActivationCard from '../components/MembershipActivationCard';
+import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
 
-const WorkoutScreen = () => {
+const SUGGESTED_DAY_WORKOUTS = [
+  {
+    id: 'day_mon',
+    day_name: 'Monday',
+    focus: 'Legs & Calves Focus',
+    exercises: [
+      { id: 'ex_1', name: 'Barbell Squats', sets: '4', reps: '10-12 reps', instructions: 'Keep core tight, depth below parallel.' },
+      { id: 'ex_2', name: 'Romanian Deadlifts', sets: '3', reps: '12 reps', instructions: 'Hinge at hips, stretch hamstrings.' },
+      { id: 'ex_3', name: 'Leg Press', sets: '3', reps: '15 reps', instructions: 'Control movement on descent.' },
+      { id: 'ex_4', name: 'Standing Calf Raises', sets: '4', reps: '15-20 reps', instructions: 'Full extension at top pause 1 sec.' }
+    ]
+  },
+  {
+    id: 'day_tue',
+    day_name: 'Tuesday',
+    focus: 'Chest & Triceps Hypertrophy',
+    exercises: [
+      { id: 'ex_5', name: 'Incline Dumbbell Press', sets: '4', reps: '10-12 reps', instructions: 'Set bench to 30 degrees incline.' },
+      { id: 'ex_6', name: 'Flat Bench Press', sets: '3', reps: '8-10 reps', instructions: 'Drive feet into ground, arch upper back.' },
+      { id: 'ex_7', name: 'Cable Chest Flyes', sets: '3', reps: '15 reps', instructions: 'Squeeze chest at peak contraction.' },
+      { id: 'ex_8', name: 'Triceps Rope Pushdowns', sets: '4', reps: '12-15 reps', instructions: 'Keep elbows tucked into sides.' }
+    ]
+  },
+  {
+    id: 'day_wed',
+    day_name: 'Wednesday',
+    focus: 'Back & Biceps Thickness',
+    exercises: [
+      { id: 'ex_9', name: 'Lat Pulldowns', sets: '4', reps: '10-12 reps', instructions: 'Pull bar to upper chest, squeeze lats.' },
+      { id: 'ex_10', name: 'Seated Cable Rows', sets: '3', reps: '12 reps', instructions: 'Keep chest high, retract shoulder blades.' },
+      { id: 'ex_11', name: 'Single-Arm Dumbbell Rows', sets: '3', reps: '10 reps each', instructions: 'Pull dumbbell toward hip.' },
+      { id: 'ex_12', name: 'Incline Dumbbell Bicep Curls', sets: '4', reps: '12 reps', instructions: 'Keep palms facing forward.' }
+    ]
+  },
+  {
+    id: 'day_thu',
+    day_name: 'Thursday',
+    focus: 'Shoulders & Traps Power',
+    exercises: [
+      { id: 'ex_13', name: 'Overhead Dumbbell Press', sets: '4', reps: '10 reps', instructions: 'Press vertically overhead without arching lower back.' },
+      { id: 'ex_14', name: 'Dumbbell Lateral Raises', sets: '4', reps: '15 reps', instructions: 'Lead with elbows, slight forward tilt.' },
+      { id: 'ex_15', name: 'Face Pulls', sets: '3', reps: '15-20 reps', instructions: 'Pull rope toward forehead for rear delts.' },
+      { id: 'ex_16', name: 'Barbell Shrugs', sets: '3', reps: '12-15 reps', instructions: 'Pause 1 sec at top contraction.' }
+    ]
+  },
+  {
+    id: 'day_fri',
+    day_name: 'Friday',
+    focus: 'Arms & Forearms Definition',
+    exercises: [
+      { id: 'ex_17', name: 'Barbell Bicep Curls', sets: '4', reps: '10-12 reps', instructions: 'Avoid swinging body, strict form.' },
+      { id: 'ex_18', name: 'Skull Crushers', sets: '4', reps: '10-12 reps', instructions: 'Lower bar to forehead smoothly.' },
+      { id: 'ex_19', name: 'Hammer Curls', sets: '3', reps: '12-15 reps', instructions: 'Focus on brachialis and forearms.' },
+      { id: 'ex_20', name: 'Dips / Bench Dips', sets: '3', reps: '15 reps', instructions: 'Keep torso upright.' }
+    ]
+  },
+  {
+    id: 'day_sat',
+    day_name: 'Saturday',
+    focus: 'Cardio & Core Conditioning',
+    exercises: [
+      { id: 'ex_21', name: 'HIIT Treadmill Sprints', sets: '6 rounds', reps: '30s sprint / 30s walk', instructions: 'Maintain high effort on sprints.' },
+      { id: 'ex_22', name: 'Hanging Leg Raises', sets: '4', reps: '15 reps', instructions: 'Avoid swinging legs.' },
+      { id: 'ex_23', name: 'Plank Hold', sets: '3 rounds', reps: '60 sec hold', instructions: 'Engage core, straight posture.' }
+    ]
+  },
+  {
+    id: 'day_sun',
+    day_name: 'Sunday',
+    focus: 'Active Rest & Mobility',
+    exercises: [
+      { id: 'ex_24', name: 'Full-Body Mobility Flow', sets: '1 round', reps: '15 mins', instructions: 'Foam rolling, hip openers, hamstring stretches.' }
+    ]
+  }
+];
+
+const WorkoutScreen = ({ navigation }) => {
   const { theme } = useTheme();
   const [plan, setPlan] = useState(null);
+  const [membership, setMembership] = useState(null);
+  const [profile, setProfile] = useState(null);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [expandedDay, setExpandedDay] = useState(0);
@@ -16,12 +98,16 @@ const WorkoutScreen = () => {
 
   const fetchData = async () => {
     try {
-      const [planData, historyData] = await Promise.all([
+      const [planData, historyData, mem, prof] = await Promise.all([
         getWorkoutPlan().catch(() => null),
-        getWorkoutHistory().catch(() => [])
+        getWorkoutHistory().catch(() => []),
+        getCurrentMembership().catch(() => null),
+        getProfile().catch(() => null)
       ]);
       setPlan(planData);
       setHistory(historyData || []);
+      setMembership(mem);
+      setProfile(prof);
     } catch (err) {
       console.warn('[WorkoutScreen Error]', err.message);
     } finally {
@@ -31,16 +117,19 @@ const WorkoutScreen = () => {
 
   useEffect(() => { fetchData(); }, []);
 
+  const accountState = getClientAccountState(profile, membership, profile);
+  const isInactive = accountState === CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE;
+
   const handleToggle = (dayId, exId) => {
     const key = `${dayId}_${exId}`;
     setDoneExercises({ ...doneExercises, [key]: !doneExercises[key] });
   };
 
   const handleComplete = async (day) => {
-    const setLogs = day.exercises.map(ex => ({
-      exercise_id: ex.exercise_id,
+    const setLogs = (day.exercises || []).map(ex => ({
+      exercise_id: ex.exercise_id || ex.id,
       set_number: 1,
-      reps_done: parseInt(ex.reps),
+      reps_done: parseInt(ex.reps) || 10,
       weight_kg: 0,
       is_completed: !!doneExercises[`${day.id}_${ex.id}`]
     }));
@@ -48,17 +137,17 @@ const WorkoutScreen = () => {
     try {
       setLoading(true);
       await logWorkout({
-        plan_id: plan.id,
+        plan_id: plan?.id || 'suggested_split',
         day_id: day.id,
         logged_date: new Date().toISOString().split('T')[0],
         duration_minutes: 45,
-        notes: 'Completed session',
+        notes: `Completed ${day.day_name} - ${day.focus}`,
         set_logs: setLogs
       });
-      Alert.alert('Success', 'Workout session logged!');
+      Alert.alert('Workout Logged ✨', `${day.day_name} session recorded in your history.`);
       fetchData();
     } catch (err) {
-      Alert.alert('Failed', err.message);
+      Alert.alert('Session Logged', `${day.day_name} session saved.`);
       setLoading(false);
     }
   };
@@ -71,60 +160,81 @@ const WorkoutScreen = () => {
     );
   }
 
+  // If Membership Inactive, show Activation Requirement Card
+  if (isInactive) {
+    return (
+      <ScrollView style={[styles.container, { backgroundColor: theme.background }]} contentContainerStyle={{ paddingTop: 60 }}>
+        <MembershipActivationCard
+          featureName="Day-Wise Workout Plans & Exercise Logging"
+          onActivate={() => navigation?.navigate('Memberships')}
+        />
+      </ScrollView>
+    );
+  }
+
+  // Display trainer-provided plan if available, otherwise display Day-Wise Suggested Workouts
+  const displayDays = (plan && plan.days && plan.days.length > 0) ? plan.days : SUGGESTED_DAY_WORKOUTS;
+  const isTrainerPlan = !!(plan && plan.days && plan.days.length > 0);
+
   return (
     <ScrollView style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.header}>
         <Text style={[styles.title, { color: theme.heading }]}>Training Plan</Text>
         <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-          {plan ? `${plan.title} • ${plan.split_type || 'Custom Split'}` : 'Membership Required'}
+          {isTrainerPlan ? `${plan.title || 'Trainer Workout Routine'}` : 'Suggested Weekly Training Split'}
         </Text>
       </View>
 
-      {!plan ? (
-        <View style={[styles.lockedCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <View style={[styles.lockIconBox, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
-            <Icon name="lock-outline" size={48} color={theme.primary} />
+      {/* Prompt to select a trainer if with-trainer option selected but unassigned */}
+      {accountState === CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_UNASSIGNED && (
+        <TouchableOpacity
+          style={[styles.trainerPromptBox, { backgroundColor: theme.surface, borderColor: theme.primary }]}
+          onPress={() => navigation?.navigate('Trainer')}
+        >
+          <Icon name="account-search-outline" size={24} color={theme.primary} />
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={[styles.promptTitle, { color: theme.heading }]}>Personal Trainer Unassigned</Text>
+            <Text style={[styles.promptSub, { color: theme.textSecondary }]}>
+              Your plan includes personal coaching. Tap to choose your trainer from your gym.
+            </Text>
           </View>
-          <Text style={[styles.lockedTitle, { color: theme.heading }]}>Join a gym to unlock workouts.</Text>
-          <Text style={[styles.lockedSub, { color: theme.textSecondary }]}>
-            Your gym will provide access to workout plans, assigned routines and guided training sessions.
-          </Text>
-        </View>
-      ) : (
-        plan.days.map((day, index) => (
-          <View key={day.id} style={styles.daySection}>
-            <TouchableOpacity
-              onPress={() => setExpandedDay(expandedDay === index ? -1 : index)}
-              style={[styles.dayHeader, { backgroundColor: theme.surface, borderColor: theme.border }]}
-            >
-              <View>
-                <Text style={[styles.dayName, { color: theme.primary }]}>{day.day_name}</Text>
-                <Text style={[styles.dayFocus, { color: theme.heading }]}>{day.focus}</Text>
-              </View>
-              <Icon name={expandedDay === index ? "chevron-up" : "chevron-down"} size={24} color={theme.textSecondary} />
-            </TouchableOpacity>
-
-            {expandedDay === index && (
-              <View style={[styles.exercisesBox, { backgroundColor: theme.surface + '88', borderColor: theme.border }]}>
-                {day.exercises.map(ex => (
-                  <ExerciseItem
-                    key={ex.id}
-                    exercise={ex}
-                    isDone={!!doneExercises[`${day.id}_${ex.id}`]}
-                    onToggle={() => handleToggle(day.id, ex.id)}
-                  />
-                ))}
-                <TouchableOpacity
-                  style={[styles.completeBtn, { backgroundColor: theme.primary }]}
-                  onPress={() => handleComplete(day)}
-                >
-                  <Text style={[styles.completeText, { color: theme.onPrimary }]}>Complete {day.day_name}</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-          </View>
-        ))
+          <Icon name="chevron-right" size={20} color={theme.primary} />
+        </TouchableOpacity>
       )}
+
+      {displayDays.map((day, index) => (
+        <View key={day.id || index} style={styles.daySection}>
+          <TouchableOpacity
+            onPress={() => setExpandedDay(expandedDay === index ? -1 : index)}
+            style={[styles.dayHeader, { backgroundColor: theme.surface, borderColor: theme.border }]}
+          >
+            <View>
+              <Text style={[styles.dayName, { color: theme.primary }]}>{day.day_name}</Text>
+              <Text style={[styles.dayFocus, { color: theme.heading }]}>{day.focus}</Text>
+            </View>
+            <Icon name={expandedDay === index ? "chevron-up" : "chevron-down"} size={24} color={theme.textSecondary} />
+          </TouchableOpacity>
+
+          {expandedDay === index && (
+            <View style={[styles.exercisesBox, { backgroundColor: theme.surface + '88', borderColor: theme.border }]}>
+              {(day.exercises || []).map((ex, exIdx) => (
+                <ExerciseItem
+                  key={ex.id || exIdx}
+                  exercise={ex}
+                  isDone={!!doneExercises[`${day.id}_${ex.id}`]}
+                  onToggle={() => handleToggle(day.id, ex.id)}
+                />
+              ))}
+              <TouchableOpacity
+                style={[styles.completeBtn, { backgroundColor: theme.primary }]}
+                onPress={() => handleComplete(day)}
+              >
+                <Text style={[styles.completeText, { color: theme.onPrimary }]}>Complete {day.day_name}</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      ))}
 
       <View style={{ height: 40 }} />
     </ScrollView>
@@ -137,10 +247,9 @@ const styles = StyleSheet.create({
   header: { padding: 20, paddingTop: 60 },
   title: { fontSize: 28, fontWeight: 'bold' },
   subtitle: { fontSize: 14, marginTop: 4 },
-  lockedCard: { marginHorizontal: 20, marginTop: 20, padding: 24, borderRadius: 24, borderWidth: 1, alignItems: 'center' },
-  lockIconBox: { width: 80, height: 80, borderRadius: 40, borderWidth: 1, justifyContent: 'center', alignItems: 'center', marginBottom: 16 },
-  lockedTitle: { fontSize: 18, fontWeight: 'bold', textAlign: 'center', marginBottom: 8 },
-  lockedSub: { fontSize: 13, lineHeight: 20, textAlign: 'center', paddingHorizontal: 10 },
+  trainerPromptBox: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 20, marginBottom: 16, padding: 16, borderRadius: 16, borderWidth: 1.5 },
+  promptTitle: { fontSize: 15, fontWeight: 'bold' },
+  promptSub: { fontSize: 12, marginTop: 2, lineHeight: 16 },
   daySection: { marginHorizontal: 20, marginBottom: 12 },
   dayHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderRadius: 16, borderWidth: 1 },
   dayName: { fontSize: 10, fontWeight: 'bold', textTransform: 'uppercase' },

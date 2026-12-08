@@ -6,6 +6,7 @@ import { useTheme } from '../constants/ThemeContext';
 import { getProfile, updateProfile } from '../api/profileApi';
 import { getCurrentMembership } from '../api/membershipApi';
 import { AuthContext } from '../context/AuthContext';
+import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
 
 const ProfileScreen = ({ navigation }) => {
   const { theme } = useTheme();
@@ -94,7 +95,23 @@ const ProfileScreen = ({ navigation }) => {
   }
 
   const isRecruited = !!(user?.gym_id || membership?.gym_id);
-  const statusColor = isRecruited ? theme.success : theme.warning;
+  const accountState = getClientAccountState(user, membership, user);
+
+  const getCoachStatusDisplay = () => {
+    switch (accountState) {
+      case CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_ASSIGNED:
+        return user?.trainer_name || membership?.trainer_name || 'Assigned Coach';
+      case CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_UNASSIGNED:
+        return 'Not Assigned';
+      case CLIENT_ACCOUNT_STATES.ACTIVE_WITHOUT_TRAINER:
+        return 'No Trainer';
+      case CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE:
+      default:
+        return 'Membership Inactive';
+    }
+  };
+
+  const statusColor = accountState !== CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE ? theme.success : theme.warning;
 
   return (
     <ScrollView style={[styles.container, { backgroundColor: theme.background }]}>
@@ -113,7 +130,7 @@ const ProfileScreen = ({ navigation }) => {
 
         <View style={[styles.badge, { backgroundColor: statusColor + '22', borderColor: statusColor }]}>
           <Text style={[styles.badgeText, { color: statusColor }]}>
-            {isRecruited ? (membership?.plan_name?.toUpperCase() || 'ACTIVE MEMBERSHIP') : 'JOIN GYM'}
+            {accountState !== CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE ? (membership?.plan_name?.toUpperCase() || 'ACTIVE MEMBERSHIP') : 'INACTIVE MEMBERSHIP'}
           </Text>
         </View>
       </View>
@@ -122,7 +139,7 @@ const ProfileScreen = ({ navigation }) => {
         {/* Membership Management Gateway Card */}
         <TouchableOpacity
           style={[styles.membershipGatewayCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
-          onPress={() => navigation.navigate('Membership')}
+          onPress={() => navigation.navigate('Memberships')}
           activeOpacity={0.88}
         >
           <View style={styles.gatewayHeader}>
@@ -133,7 +150,7 @@ const ProfileScreen = ({ navigation }) => {
             <Icon name="chevron-right" size={22} color={theme.textSecondary} />
           </View>
           <Text style={[styles.gatewaySub, { color: theme.textSecondary }]}>
-            {isRecruited ? 'Manage active gym subscription & benefits' : 'Select a membership package to activate gym access'}
+            {accountState !== CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE ? 'Manage active gym subscription & benefits' : 'Select a membership package to activate gym access'}
           </Text>
         </TouchableOpacity>
 
@@ -170,7 +187,7 @@ const ProfileScreen = ({ navigation }) => {
           <View style={styles.infoRow}>
             <Icon name="account-tie" size={20} color={theme.primary} />
             <Text style={[styles.infoText, { color: theme.textPrimary }]}>
-              Coach: {isRecruited ? (user?.trainer_name || 'Assigned Coach') : 'No Coach'}
+              Coach: {getCoachStatusDisplay()}
             </Text>
           </View>
         </View>

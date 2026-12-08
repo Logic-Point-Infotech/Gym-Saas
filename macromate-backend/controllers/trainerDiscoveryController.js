@@ -88,39 +88,53 @@ const requestTrainerAssignment = async (req, res, next) => {
     return res.status(401).json({ message: 'Unauthorized session' });
   }
 
+  const connection = await db.getConnection();
   try {
-    const allocationId = generateCuid();
+    await connection.beginTransaction();
 
-    try {
-      await db.query(
-        `INSERT INTO trainer_allocations (id, trainer_id, client_id)
-         VALUES (?, ?, ?)`,
-        [allocationId, trainerId, userId]
-      );
-    } catch (allocErr) {
-      const [resIns] = await db.query(
-        `INSERT INTO trainer_allocations (trainer_id, client_id)
-         VALUES (?, ?)`,
-        [trainerId, userId]
-      );
-      const insertedId = resIns.insertId || allocationId;
-      return res.status(201).json({
-        id: insertedId,
-        message: 'Personal Trainer assigned successfully in database!',
-        status: 'assigned',
-        trainer_id: trainerId
-      });
+    const [trainerUser] = await connection.query(
+      "SELECT id, name, gym_id FROM users WHERE (id = ? OR UPPER(member_id) = ?) AND UPPER(role) = 'TRAINER'",
+      [trainerId, trainerId.toUpperCase()]
+    );
+
+    if (!trainerUser || trainerUser.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({ message: 'Trainer account not found' });
     }
+
+    const actualTrainerId = trainerUser[0].id;
+
+    // Deactivate previous active allocations for this client
+    try {
+      await connection.query(
+        'UPDATE trainer_allocations SET is_active = FALSE, unallocated_at = NOW() WHERE client_id = ? AND is_active = TRUE',
+        [userId]
+      );
+    } catch (deactErr) {}
+
+    // Insert new active allocation row
+    const allocationId = 'ta_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+    await connection.query(
+      `INSERT INTO trainer_allocations (id, trainer_id, client_id, is_active)
+       VALUES (?, ?, ?, TRUE)`,
+      [allocationId, actualTrainerId, userId]
+    );
+
+    await connection.commit();
 
     return res.status(201).json({
       id: allocationId,
-      message: 'Personal Trainer assigned successfully in database!',
+      message: `Personal Trainer '${trainerUser[0].name}' assigned successfully!`,
       status: 'assigned',
-      trainer_id: trainerId
+      trainer_id: actualTrainerId,
+      trainer_name: trainerUser[0].name
     });
   } catch (err) {
+    await connection.rollback();
     console.error(`[requestTrainerAssignment Error] ${err.message}`);
     return res.status(500).json({ message: 'Failed to assign personal trainer' });
+  } finally {
+    connection.release();
   }
 };
 

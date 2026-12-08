@@ -1,48 +1,117 @@
 // src/screens/TrainerScreen.js
 import React, { useState, useEffect, useContext, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert, Modal } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
 import { SIZES } from '../constants/theme';
 import { AuthContext } from '../context/AuthContext';
+import { getProfile } from '../api/profileApi';
+import { getCurrentMembership } from '../api/membershipApi';
+import { getTrainersApi, requestTrainerAssignmentApi } from '../api/trainerDiscoveryApi';
+import MembershipActivationCard from '../components/MembershipActivationCard';
+import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
 import client from '../api/client';
 
 const TrainerScreen = ({ navigation }) => {
   const { theme } = useTheme();
   const { user } = useContext(AuthContext);
   const clientId = user?.id;
-  const isRecruited = !!user?.gym_id;
 
+  const [profile, setProfile] = useState(null);
+  const [membership, setMembership] = useState(null);
   const [assignedTrainer, setAssignedTrainer] = useState(null);
+  const [availableTrainers, setAvailableTrainers] = useState([]);
+  const [searchQuery, setSearchQuery] = useState('');
   const [messages, setMessages] = useState([]);
   const [inputMsg, setInputMsg] = useState('');
   const [loading, setLoading] = useState(true);
+  const [isAssigning, setIsAssigning] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const fetchAssignedTrainerAndMessages = useCallback(async () => {
-    if (!clientId || !isRecruited) {
-      setLoading(false);
-      return;
-    }
+  const [selectedDetailTrainer, setSelectedDetailTrainer] = useState(null);
+
+  const fetchData = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await client.get(`/allocations/client/${clientId}`).catch(() => null);
-      const trainerData = res?.data?.data;
-      setAssignedTrainer(trainerData);
+      const [prof, mem] = await Promise.all([
+        getProfile().catch(() => null),
+        getCurrentMembership().catch(() => null)
+      ]);
+      setProfile(prof);
+      setMembership(mem);
 
-      if (trainerData?.trainer_id) {
-        const msgRes = await client.get(`/messages/conversation?user1=${clientId}&user2=${trainerData.trainer_id}`).catch(() => null);
-        setMessages(msgRes?.data?.data || []);
+      const accountState = getClientAccountState(prof, mem, prof);
+
+      // Fetch assigned trainer details if assigned
+      if (accountState === CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_ASSIGNED && clientId) {
+        const res = await client.get(`/allocations/client/${clientId}`).catch(() => null);
+        const trainerData = res?.data?.data;
+        setAssignedTrainer(trainerData);
+
+        if (trainerData?.trainer_id) {
+          const msgRes = await client.get(`/messages/conversation?user1=${clientId}&user2=${trainerData.trainer_id}`).catch(() => null);
+          setMessages(msgRes?.data?.data || []);
+        }
+      }
+
+      // Fetch gym-scoped trainers for discovery if unassigned
+      if (accountState === CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_UNASSIGNED && prof?.gym_id) {
+        const trainersRes = await getTrainersApi('', prof.gym_id).catch(() => ({ data: [] }));
+        setAvailableTrainers(trainersRes?.data || []);
       }
     } catch (err) {
       console.warn('[TrainerScreen Fetch Error]', err.message);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  }, [clientId, isRecruited]);
+  }, [clientId]);
 
   useEffect(() => {
-    fetchAssignedTrainerAndMessages();
-  }, [fetchAssignedTrainerAndMessages]);
+    fetchData();
+  }, [fetchData]);
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchData();
+  }, [fetchData]);
+
+  const accountState = getClientAccountState(profile, membership, profile);
+
+  const handleSearch = async (text) => {
+    setSearchQuery(text);
+    if (profile?.gym_id) {
+      const trainersRes = await getTrainersApi(text, profile.gym_id).catch(() => ({ data: [] }));
+      setAvailableTrainers(trainersRes?.data || []);
+    }
+  };
+
+  const confirmAndAssignTrainer = (trainer) => {
+    Alert.alert(
+      'Confirm Trainer Selection',
+      `Do you want to select ${trainer.name} (${trainer.specialization || 'Certified Coach'}) as your personal trainer?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Confirm', onPress: () => executeTrainerAssignment(trainer) }
+      ]
+    );
+  };
+
+  const executeTrainerAssignment = async (trainer) => {
+    if (isAssigning) return;
+    setIsAssigning(true);
+    try {
+      const trainerIdToRequest = trainer.id || trainer.trainer_id;
+      const res = await requestTrainerAssignmentApi(trainerIdToRequest);
+      setIsAssigning(false);
+      setSelectedDetailTrainer(null);
+      Alert.alert('Trainer Assigned ✨', res.message || `${trainer.name} is now your assigned coach.`);
+      fetchData();
+    } catch (err) {
+      setIsAssigning(false);
+      Alert.alert('Assignment Error', err.response?.data?.message || err.message || 'Failed to assign trainer');
+    }
+  };
 
   const handleSendMessage = async () => {
     if (!inputMsg.trim() || !assignedTrainer?.trainer_id) return;
@@ -60,34 +129,171 @@ const TrainerScreen = ({ navigation }) => {
     }
   };
 
-  if (loading) {
+  if (loading && !refreshing) {
     return (
-      <View style={[styles.center, { backgroundColor: theme.background }]}>
+      <View style={[styles.container, styles.center, { backgroundColor: theme.background }]}>
         <ActivityIndicator size="large" color={theme.primary} />
       </View>
     );
   }
 
+  // 1. MEMBERSHIP INACTIVE STATE
+  if (accountState === CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE) {
+    return (
+      <ScrollView
+        style={[styles.container, { backgroundColor: theme.background }]}
+        contentContainerStyle={{ paddingTop: 60 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
+      >
+        <MembershipActivationCard
+          featureName="Personal Trainer Discovery & Coaching"
+          onActivate={() => navigation?.navigate('Memberships')}
+        />
+      </ScrollView>
+    );
+  }
+
+  // 2. ACTIVE MEMBERSHIP — WITHOUT TRAINER OPTION
+  if (accountState === CLIENT_ACCOUNT_STATES.ACTIVE_WITHOUT_TRAINER) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.background }]}>
+        <View style={styles.header}>
+          <Text style={[styles.appTitle, { color: theme.heading }]}>Personal Coach</Text>
+        </View>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
+        >
+          <View style={[styles.lockedCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View style={[styles.lockIconBox, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
+              <MaterialCommunityIcons name="account-off-outline" size={48} color={theme.primary} />
+            </View>
+            <Text style={[styles.lockedTitle, { color: theme.heading }]}>No Trainer Included</Text>
+            <Text style={[styles.lockedSub, { color: theme.textSecondary }]}>
+              Your current membership plan ({membership?.plan_name || 'Basic Plan'}) does not include personal coaching. Upgrade to a Pro plan with trainer support to connect with a coach.
+            </Text>
+            <TouchableOpacity
+              style={[styles.upgradeBtn, { backgroundColor: theme.primary }]}
+              onPress={() => navigation?.navigate('Memberships')}
+            >
+              <Text style={[styles.upgradeBtnText, { color: theme.onPrimary }]}>Upgrade Membership</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </View>
+    );
+  }
+
+  // 3. ACTIVE MEMBERSHIP — WITH TRAINER OPTION, BUT UNASSIGNED (TRAINER DISCOVERY)
+  if (accountState === CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_UNASSIGNED) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.background }]}>
+        <View style={styles.header}>
+          <Text style={[styles.appTitle, { color: theme.heading }]}>Discover Gym Trainers</Text>
+          <Text style={[styles.headerSub, { color: theme.textSecondary }]}>
+            Select a personal trainer from {profile?.gym_name || profile?.gymName || 'your gym'}
+          </Text>
+        </View>
+
+        {/* Search Bar */}
+        <View style={styles.searchContainer}>
+          <View style={[styles.searchBar, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <MaterialCommunityIcons name="magnify" size={20} color={theme.muted} />
+            <TextInput
+              style={[styles.searchInput, { color: theme.textPrimary }]}
+              placeholder="Search trainers by name or ID..."
+              placeholderTextColor={theme.muted}
+              value={searchQuery}
+              onChangeText={handleSearch}
+            />
+          </View>
+        </View>
+
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
+        >
+          {availableTrainers.length > 0 ? (
+            availableTrainers.map(t => (
+              <View key={t.id || t.trainer_id} style={[styles.trainerCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                <TouchableOpacity
+                  style={styles.trainerCardMain}
+                  onPress={() => setSelectedDetailTrainer(t)}
+                >
+                  <View style={[styles.avatarBox, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
+                    <MaterialCommunityIcons name="account-tie" size={40} color={theme.primary} />
+                  </View>
+
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={[styles.trainerCardName, { color: theme.heading }]}>{t.name}</Text>
+                    <Text style={[styles.trainerCardSpec, { color: theme.primary }]}>{t.specialization}</Text>
+                    <Text style={[styles.trainerCardExp, { color: theme.textSecondary }]}>
+                      ID: {t.trainer_id || 'Coach'} • {t.experience_years} Years Exp.
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.selectBtn, { backgroundColor: theme.primary }]}
+                  onPress={() => confirmAndAssignTrainer(t)}
+                  disabled={isAssigning}
+                >
+                  <MaterialCommunityIcons name="account-check" size={18} color={theme.onPrimary} />
+                  <Text style={[styles.selectBtnText, { color: theme.onPrimary }]}>Select Trainer</Text>
+                </TouchableOpacity>
+              </View>
+            ))
+          ) : (
+            <View style={[styles.emptyBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <MaterialCommunityIcons name="account-search-outline" size={48} color={theme.muted} />
+              <Text style={[styles.emptyTitle, { color: theme.heading }]}>No Trainers Found</Text>
+              <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
+                No personal trainers are currently available in your gym. Please check back soon or contact your gym owner.
+              </Text>
+            </View>
+          )}
+        </ScrollView>
+
+        {/* Modal for Trainer Detail Overview */}
+        {selectedDetailTrainer && (
+          <Modal transparent animationType="slide" visible={!!selectedDetailTrainer}>
+            <View style={styles.modalBg}>
+              <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                <TouchableOpacity style={styles.closeBtn} onPress={() => setSelectedDetailTrainer(null)}>
+                  <MaterialCommunityIcons name="close" size={24} color={theme.heading} />
+                </TouchableOpacity>
+
+                <View style={[styles.avatarBoxLarge, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
+                  <MaterialCommunityIcons name="account-tie" size={54} color={theme.primary} />
+                </View>
+
+                <Text style={[styles.modalName, { color: theme.heading }]}>{selectedDetailTrainer.name}</Text>
+                <Text style={[styles.modalSpec, { color: theme.primary }]}>{selectedDetailTrainer.specialization}</Text>
+                <Text style={[styles.modalBio, { color: theme.textPrimary }]}>{selectedDetailTrainer.bio}</Text>
+
+                <TouchableOpacity
+                  style={[styles.selectBtnLarge, { backgroundColor: theme.primary }]}
+                  onPress={() => confirmAndAssignTrainer(selectedDetailTrainer)}
+                >
+                  <Text style={[styles.selectBtnTextLarge, { color: theme.onPrimary }]}>Confirm & Select Trainer</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </Modal>
+        )}
+      </View>
+    );
+  }
+
+  // 4. ACTIVE MEMBERSHIP — WITH TRAINER ASSIGNED (COACH CHAT & DETAILS)
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.header}>
-        <View style={styles.topRow}>
-          <Text style={[styles.appTitle, { color: theme.heading }]}>Personal Coach</Text>
-        </View>
+        <Text style={[styles.appTitle, { color: theme.heading }]}>Personal Coach</Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        {!isRecruited ? (
-          <View style={[styles.lockedCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <View style={[styles.lockIconBox, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
-              <MaterialCommunityIcons name="account-tie-outline" size={48} color={theme.primary} />
-            </View>
-            <Text style={[styles.lockedTitle, { color: theme.heading }]}>Join a gym to connect with your trainer.</Text>
-            <Text style={[styles.lockedSub, { color: theme.textSecondary }]}>
-              Your assigned trainer and coaching information will appear here once you join a gym.
-            </Text>
-          </View>
-        ) : assignedTrainer ? (
+        {assignedTrainer ? (
           <>
             {/* Trainer Profile Card */}
             <View style={[styles.profileCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -175,14 +381,39 @@ const TrainerScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  header: { paddingHorizontal: SIZES.padding, paddingTop: 60, paddingBottom: 12 },
-  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  header: { paddingHorizontal: SIZES.padding, paddingTop: 60, paddingBottom: 8 },
+  headerSub: { fontSize: 12, marginTop: 2 },
   appTitle: { fontSize: 20, fontWeight: 'bold' },
+  searchContainer: { paddingHorizontal: SIZES.padding, marginBottom: 10 },
+  searchBar: { flexDirection: 'row', alignItems: 'center', height: 44, borderRadius: 12, borderWidth: 1, paddingHorizontal: 12 },
+  searchInput: { flex: 1, marginLeft: 8, fontSize: 14 },
   scrollContent: { padding: SIZES.padding },
   lockedCard: { padding: 24, borderRadius: 24, borderWidth: 1, alignItems: 'center', marginTop: 20 },
   lockIconBox: { width: 80, height: 80, borderRadius: 40, borderWidth: 1, justifyContent: 'center', alignItems: 'center', marginBottom: 16 },
   lockedTitle: { fontSize: 18, fontWeight: 'bold', textAlign: 'center', marginBottom: 8 },
-  lockedSub: { fontSize: 13, lineHeight: 20, textAlign: 'center', paddingHorizontal: 10 },
+  lockedSub: { fontSize: 13, lineHeight: 20, textAlign: 'center', paddingHorizontal: 10, marginBottom: 16 },
+  upgradeBtn: { paddingVertical: 12, paddingHorizontal: 20, borderRadius: 12 },
+  upgradeBtnText: { fontWeight: 'bold', fontSize: 14 },
+  trainerCard: { padding: 16, borderRadius: 20, borderWidth: 1, marginBottom: 14 },
+  trainerCardMain: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
+  avatarBox: { width: 56, height: 56, borderRadius: 16, borderWidth: 1, justifyContent: 'center', alignItems: 'center' },
+  trainerCardName: { fontSize: 16, fontWeight: 'bold' },
+  trainerCardSpec: { fontSize: 12, fontWeight: 'bold', marginTop: 2 },
+  trainerCardExp: { fontSize: 11, marginTop: 4 },
+  selectBtn: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, height: 42, borderRadius: 12 },
+  selectBtnText: { fontSize: 13, fontWeight: 'bold' },
+  emptyBox: { padding: 24, borderRadius: 20, borderWidth: 1, alignItems: 'center', marginTop: 10 },
+  emptyTitle: { fontSize: 16, fontWeight: 'bold', marginTop: 10 },
+  emptySub: { fontSize: 13, textAlign: 'center', marginTop: 4, lineHeight: 18 },
+  modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', padding: 20 },
+  modalCard: { borderRadius: 24, padding: 24, borderWidth: 1, alignItems: 'center', position: 'relative' },
+  closeBtn: { position: 'absolute', top: 16, right: 16 },
+  avatarBoxLarge: { width: 80, height: 80, borderRadius: 24, borderWidth: 1, justifyContent: 'center', alignItems: 'center', marginBottom: 14 },
+  modalName: { fontSize: 20, fontWeight: 'bold' },
+  modalSpec: { fontSize: 13, fontWeight: 'bold', marginTop: 2 },
+  modalBio: { fontSize: 13, textAlign: 'center', marginVertical: 14, lineHeight: 18 },
+  selectBtnLarge: { width: '100%', height: 48, borderRadius: 14, justifyContent: 'center', alignItems: 'center', marginTop: 10 },
+  selectBtnTextLarge: { fontSize: 15, fontWeight: 'bold' },
   profileCard: { padding: 20, borderRadius: 20, marginBottom: 20, borderWidth: 1 },
   profileMain: { flexDirection: 'row', alignItems: 'center' },
   trainerImageWrapper: { position: 'relative' },

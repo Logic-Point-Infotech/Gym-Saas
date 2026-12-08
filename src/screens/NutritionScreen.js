@@ -14,25 +14,36 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { getTodayLog, logMeal } from '../api/nutritionApi';
+import { getCurrentMembership } from '../api/membershipApi';
+import { getProfile } from '../api/profileApi';
 import MealLogItem from '../components/MealLogItem';
+import MembershipActivationCard from '../components/MembershipActivationCard';
 import useFoodAnalysis from '../hooks/useFoodAnalysis';
 import { useTheme } from '../constants/ThemeContext';
-import { SIZES } from '../constants/theme';
+import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
 
 const { width } = Dimensions.get('window');
 
-const NutritionScreen = () => {
+const NutritionScreen = ({ navigation }) => {
   const { theme } = useTheme();
   const [activeTab, setActiveTab] = useState('log'); // 'log' or 'camera'
   const [logData, setLogData] = useState(null);
+  const [membership, setMembership] = useState(null);
+  const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  const fetchLog = async () => {
+  const fetchData = async () => {
     try {
-      const data = await getTodayLog();
+      const [data, mem, prof] = await Promise.all([
+        getTodayLog().catch(() => null),
+        getCurrentMembership().catch(() => null),
+        getProfile().catch(() => null)
+      ]);
       setLogData(data);
+      setMembership(mem);
+      setProfile(prof);
     } catch (err) {
       console.error('[fetchLog Error]', err.message);
     } finally {
@@ -42,13 +53,16 @@ const NutritionScreen = () => {
   };
 
   useEffect(() => {
-    fetchLog();
+    fetchData();
   }, []);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    fetchLog();
+    fetchData();
   }, []);
+
+  const accountState = getClientAccountState(profile, membership, profile);
+  const isInactive = accountState === CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE;
 
   const onMealSavedSuccess = async (foods, imageUri, nutrition) => {
     if (isSaving) return;
@@ -63,7 +77,7 @@ const NutritionScreen = () => {
         total_fat: nutrition.fats,
         image_url: imageUri
       });
-      await fetchLog();
+      await fetchData();
       setActiveTab('log');
       Alert.alert('Meal Logged ✨', 'Your AI meal scan has been saved to your daily nutrition log.');
     } catch (err) {
@@ -84,6 +98,30 @@ const NutritionScreen = () => {
     confirmAndLog,
     resetFlow
   } = useFoodAnalysis(onMealSavedSuccess);
+
+  if (loading) {
+    return (
+      <View style={[styles.container, styles.center, { backgroundColor: theme.background }]}>
+        <ActivityIndicator size="large" color={theme.primary} />
+      </View>
+    );
+  }
+
+  // If Membership Inactive, show Activation Requirement Card
+  if (isInactive) {
+    return (
+      <ScrollView
+        style={[styles.container, { backgroundColor: theme.background }]}
+        contentContainerStyle={{ paddingTop: 60 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
+      >
+        <MembershipActivationCard
+          featureName="Daily Nutrition Tracking & AI Meal Vision Camera"
+          onActivate={() => navigation?.navigate('Memberships')}
+        />
+      </ScrollView>
+    );
+  }
 
   const renderDailyLog = () => (
     <ScrollView
@@ -251,15 +289,7 @@ const NutritionScreen = () => {
         </TouchableOpacity>
       </View>
 
-      {loading && activeTab === 'log' ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={theme.primary} />
-        </View>
-      ) : activeTab === 'log' ? (
-        renderDailyLog()
-      ) : (
-        renderMealCamera()
-      )}
+      {activeTab === 'log' ? renderDailyLog() : renderMealCamera()}
     </View>
   );
 };

@@ -81,11 +81,12 @@ const BloodReportScreen = ({ navigation }) => {
     try {
       const res = await uploadBloodReport(selectedFile);
       setIsUploading(false);
-      if (res && res.data && res.data.insights) {
-        setExtractedInsights(res.data.insights);
+      const insightsData = res?.insights || res?.data?.insights;
+      if (insightsData) {
+        setExtractedInsights(insightsData);
         setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 200);
       } else {
-        const errMsg = res?.data?.message || 'Invalid output: Could not parse medical biomarkers.';
+        const errMsg = res?.message || res?.data?.message || 'Invalid output: Could not parse medical biomarkers.';
         Alert.alert('AI Extraction Error', errMsg);
       }
     } catch (err) {

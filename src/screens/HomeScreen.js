@@ -11,6 +11,7 @@ import { getCurrentMembership } from '../api/membershipApi';
 import CalorieRing from '../components/CalorieRing';
 import MacroCard from '../components/MacroCard';
 import { STORAGE_KEYS } from '../utils/helpers';
+import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
 
 const TIPS = [
   "Consistency is more important than intensity.",
@@ -81,9 +82,27 @@ const HomeScreen = ({ navigation }) => {
   const memberId = data.profile?.member_id || user?.member_id || 'VM-2026-00001';
   const isRecruited = !!(data.profile?.gym_id || user?.gym_id);
 
+  const accountState = getClientAccountState(user, data.membership, data.profile);
+
   const hasMeals = Array.isArray(data.nutrition?.meals) && data.nutrition.meals.length > 0;
   const hasWorkouts = Array.isArray(data.workoutHistory) && data.workoutHistory.length > 0;
   const hasRecentActivity = hasMeals || hasWorkouts;
+
+  const assignedCoachName = data.profile?.trainer_name || data.membership?.trainer_name || data.profile?.trainerName;
+
+  const getCoachStatusLabel = () => {
+    switch (accountState) {
+      case CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_ASSIGNED:
+        return assignedCoachName || 'Assigned Personal Coach';
+      case CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_UNASSIGNED:
+        return 'No Coach / Not Assigned';
+      case CLIENT_ACCOUNT_STATES.ACTIVE_WITHOUT_TRAINER:
+        return 'No Coach';
+      case CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE:
+      default:
+        return 'Membership Inactive';
+    }
+  };
 
   return (
     <ScrollView
@@ -99,7 +118,7 @@ const HomeScreen = ({ navigation }) => {
           <View style={styles.statusRow}>
             <View style={[styles.liveDot, { backgroundColor: isRecruited ? '#4CAF50' : '#FF9800' }]} />
             <Text style={[styles.liveText, { color: isRecruited ? '#4CAF50' : '#FF9800' }]}>
-              {isRecruited ? `Vyayamai Gym Member (${memberId})` : `Pending Recruitment (${memberId})`}
+              {isRecruited ? `Member ID: ${memberId}` : `Pending Recruitment (${memberId})`}
             </Text>
           </View>
         </View>
@@ -133,29 +152,64 @@ const HomeScreen = ({ navigation }) => {
       {isRecruited && (
         <TouchableOpacity
           style={[styles.membershipCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
-          onPress={() => navigation.navigate('Profile')}
+          onPress={() => {
+            if (accountState === CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE) {
+              navigation.navigate('Memberships');
+            } else {
+              navigation.navigate('Profile');
+            }
+          }}
           activeOpacity={0.88}
         >
           <View style={styles.membershipHeader}>
             <View style={styles.membershipTitleRow}>
               <Icon name="crown" size={22} color={theme.primary} />
               <Text style={[styles.membershipTier, { color: theme.heading }]}>
-                {data.membership?.plan_name || 'Active Membership'}
+                {data.membership?.plan_name || (accountState === CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE ? 'No Active Plan' : 'Active Membership')}
               </Text>
             </View>
-            <View style={[styles.statusBadge, { backgroundColor: theme.success + '22', borderColor: theme.success }]}>
-              <Text style={[styles.statusText, { color: theme.success }]}>ACTIVE</Text>
+            <View style={[styles.statusBadge, {
+              backgroundColor: accountState !== CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE ? theme.success + '22' : theme.warning + '22',
+              borderColor: accountState !== CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE ? theme.success : theme.warning
+            }]}>
+              <Text style={[styles.statusText, {
+                color: accountState !== CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE ? theme.success : theme.warning
+              }]}>
+                {accountState !== CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE ? 'ACTIVE' : 'INACTIVE'}
+              </Text>
             </View>
           </View>
 
           <View style={styles.membershipMeta}>
             <Text style={[styles.metaText, { color: theme.textSecondary }]}>
-              Coach: <Text style={{ color: theme.primary, fontWeight: 'bold' }}>{data.profile?.trainer_name || 'Assigned Trainer'}</Text>
+              Coach: <Text style={{ color: theme.primary, fontWeight: 'bold' }}>{getCoachStatusLabel()}</Text>
             </Text>
             <Text style={[styles.metaText, { color: theme.textSecondary }]}>
-              Expires: {data.membership?.end_date ? new Date(data.membership.end_date).toLocaleDateString() : 'Active'}
+              Gym: {data.profile?.gym_name || data.profile?.gymName || 'Vyayam AI Studio'}
             </Text>
           </View>
+
+          {/* Action prompt if with-trainer option is selected but trainer unassigned */}
+          {accountState === CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_UNASSIGNED && (
+            <TouchableOpacity
+              style={[styles.actionPromptBtn, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}
+              onPress={() => navigation.navigate('Trainer')}
+            >
+              <Icon name="account-search-outline" size={18} color={theme.primary} />
+              <Text style={[styles.actionPromptText, { color: theme.primary }]}>Select Your Personal Trainer</Text>
+            </TouchableOpacity>
+          )}
+
+          {/* Action prompt if membership inactive */}
+          {accountState === CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE && (
+            <TouchableOpacity
+              style={[styles.actionPromptBtn, { backgroundColor: theme.primary, borderColor: theme.primary }]}
+              onPress={() => navigation.navigate('Memberships')}
+            >
+              <Icon name="star-circle" size={18} color={theme.onPrimary} />
+              <Text style={[styles.actionPromptText, { color: theme.onPrimary }]}>Activate Membership Now</Text>
+            </TouchableOpacity>
+          )}
         </TouchableOpacity>
       )}
 
@@ -258,6 +312,8 @@ const styles = StyleSheet.create({
   statusText: { fontSize: 10, fontWeight: 'bold' },
   membershipMeta: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#303030' },
   metaText: { fontSize: 12 },
+  actionPromptBtn: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 12, paddingVertical: 10, borderRadius: 10, borderWidth: 1 },
+  actionPromptText: { fontSize: 13, fontWeight: 'bold' },
   card: { marginHorizontal: 20, marginBottom: 16, padding: 20, borderRadius: 24, borderWidth: 1 },
   cardTitle: { fontSize: 17, fontWeight: 'bold' },
   ringContainer: { alignItems: 'center', marginVertical: 16 },

@@ -1,21 +1,25 @@
-import React, { useState, useEffect, useContext } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
+// src/screens/DietPlanScreen.js
+import React, { useState, useEffect, useContext, useCallback } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
 import { getDietPlanApi } from '../api/dietApi';
+import { getCurrentMembership } from '../api/membershipApi';
+import { getProfile } from '../api/profileApi';
 import { SIZES } from '../constants/theme';
 import { AuthContext } from '../context/AuthContext';
-import client from '../api/client';
+import MembershipActivationCard from '../components/MembershipActivationCard';
+import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
 
 const DietPlanScreen = ({ navigation }) => {
   const { theme } = useTheme();
   const { user } = useContext(AuthContext);
-  const clientId = user?.id;
-  const isRecruited = !!user?.gym_id;
 
   const [dietPlan, setDietPlan] = useState(null);
-  const [assignedTrainer, setAssignedTrainer] = useState(null);
+  const [membership, setMembership] = useState(null);
+  const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [guidelines, setGuidelines] = useState([
     { id: 1, title: '3L Water Intake', sub: 'Stay hydrated throughout the day', icon: 'water-outline', checked: false },
@@ -25,39 +29,40 @@ const DietPlanScreen = ({ navigation }) => {
   ]);
 
   const fetchData = async () => {
-    if (!isRecruited) {
-      setLoading(false);
-      return;
-    }
     try {
-      setLoading(true);
-      const res = await getDietPlanApi().catch(() => null);
-      if (res && res.data) {
-        setDietPlan(res.data);
-      }
-
-      if (clientId) {
-        const trainerRes = await client.get(`/allocations/client/${clientId}`).catch(() => null);
-        if (trainerRes?.data?.data) {
-          setAssignedTrainer(trainerRes.data.data);
-        }
-      }
+      const [res, mem, prof] = await Promise.all([
+        getDietPlanApi().catch(() => null),
+        getCurrentMembership().catch(() => null),
+        getProfile().catch(() => null)
+      ]);
+      if (res && res.data) setDietPlan(res.data);
+      setMembership(mem);
+      setProfile(prof);
     } catch (err) {
       console.warn('[DietPlan Fetch Error]', err.message);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
   useEffect(() => {
     fetchData();
-  }, [clientId, isRecruited]);
+  }, []);
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchData();
+  }, []);
+
+  const accountState = getClientAccountState(profile, membership, profile);
+  const isInactive = accountState === CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE;
 
   const toggleGuideline = (id) => {
     setGuidelines(guidelines.map(g => g.id === id ? { ...g, checked: !g.checked } : g));
   };
 
-  if (loading) {
+  if (loading && !refreshing) {
     return (
       <View style={[styles.center, { backgroundColor: theme.background }]}>
         <ActivityIndicator size="large" color={theme.primary} />
@@ -65,121 +70,129 @@ const DietPlanScreen = ({ navigation }) => {
     );
   }
 
+  // If Membership Inactive, show Activation Requirement Card
+  if (isInactive) {
+    return (
+      <ScrollView
+        style={[styles.container, { backgroundColor: theme.background }]}
+        contentContainerStyle={{ paddingTop: 60 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
+      >
+        <MembershipActivationCard
+          featureName="Personalized Nutrition & Diet Strategy"
+          onActivate={() => navigation?.navigate('Memberships')}
+        />
+      </ScrollView>
+    );
+  }
+
   const meals = dietPlan?.meals || [];
+  const assignedCoachName = profile?.trainer_name || membership?.trainer_name || dietPlan?.trainer_name;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.header}>
         <View style={styles.topRow}>
           <Text style={[styles.brandTitle, { color: theme.primary }]}>Diet Strategy</Text>
-          {isRecruited && (
-            <TouchableOpacity onPress={() => navigation.navigate('Trainer')}>
-              <MaterialCommunityIcons name="account-tie" size={26} color={theme.primary} />
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity onPress={() => navigation.navigate('Trainer')}>
+            <MaterialCommunityIcons name="account-tie" size={26} color={theme.primary} />
+          </TouchableOpacity>
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
-        {!isRecruited ? (
-          <View style={[styles.lockedCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <View style={[styles.lockIconBox, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
-              <MaterialCommunityIcons name="food-apple-outline" size={48} color={theme.primary} />
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
+      >
+        {/* Assigned By Banner */}
+        <View style={[styles.assignedCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={styles.assignedHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.labelCaps, { color: theme.textSecondary }]}>ASSIGNED NUTRITION COACH</Text>
+              <Text style={[styles.trainerName, { color: theme.heading }]}>
+                {assignedCoachName || 'No Personal Coach Assigned'}
+              </Text>
             </View>
-            <Text style={[styles.lockedTitle, { color: theme.heading }]}>Join a gym to unlock your diet plan.</Text>
-            <Text style={[styles.lockedSub, { color: theme.textSecondary }]}>
-              Personalized diet plans and nutrition guidance from your gym will become available after joining a gym.
-            </Text>
+            <View style={[styles.badge, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
+              <MaterialCommunityIcons name="check-decagram" size={16} color={theme.primary} />
+              <Text style={[styles.badgeText, { color: theme.primary }]}>
+                {assignedCoachName ? 'PERSONAL COACH' : 'NOT ASSIGNED'}
+              </Text>
+            </View>
           </View>
-        ) : (
-          <>
-            {/* Assigned By Banner */}
-            <View style={[styles.assignedCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-              <View style={styles.assignedHeader}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.labelCaps, { color: theme.textSecondary }]}>ASSIGNED NUTRITION COACH</Text>
-                  <Text style={[styles.trainerName, { color: theme.heading }]}>
-                    {assignedTrainer?.trainer_name || dietPlan?.trainer_name || 'Assigned Coach'}
-                  </Text>
+        </View>
+
+        {/* Daily Guidelines Checklist */}
+        <Text style={[styles.sectionTitle, { color: theme.heading }]}>Daily Nutrition Guidelines</Text>
+        <View style={styles.guidelineGrid}>
+          {guidelines.map(item => (
+            <TouchableOpacity
+              key={item.id}
+              style={[
+                styles.guidelineCard,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+                item.checked && { backgroundColor: theme.primary + '12', borderColor: theme.primary }
+              ]}
+              onPress={() => toggleGuideline(item.id)}
+            >
+              <MaterialCommunityIcons
+                name={item.checked ? 'checkbox-marked-circle' : 'checkbox-blank-circle-outline'}
+                size={22}
+                color={item.checked ? theme.primary : theme.textSecondary}
+              />
+              <View style={styles.guidelineText}>
+                <Text style={[styles.guidelineTitle, { color: theme.heading }]}>{item.title}</Text>
+                <Text style={[styles.guidelineSub, { color: theme.textSecondary }]}>{item.sub}</Text>
+              </View>
+              <MaterialCommunityIcons name={item.icon} size={20} color={theme.secondary} />
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {/* Timed Meal Schedule */}
+        <Text style={[styles.sectionTitle, { color: theme.heading, marginTop: 24 }]}>Assigned Meal Schedule</Text>
+
+        <View style={styles.mealsList}>
+          {meals.length > 0 ? (
+            meals.map((m, idx) => (
+              <View key={m.id || idx} style={[styles.mealCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                <View style={styles.mealHeader}>
+                  <View style={styles.mealTitleRow}>
+                    <View style={[styles.mealIconBox, { backgroundColor: theme.primary + '1A' }]}>
+                      <MaterialCommunityIcons name="food-apple" size={24} color={theme.primary} />
+                    </View>
+                    <View>
+                      <Text style={[styles.mealType, { color: theme.heading }]}>{m.meal_type}</Text>
+                      <Text style={[styles.mealTime, { color: theme.textSecondary }]}>{m.time_slot}</Text>
+                    </View>
+                  </View>
+                  <View style={[styles.kcalBadge, { backgroundColor: theme.border }]}>
+                    <Text style={[styles.kcalText, { color: theme.primary }]}>{m.target_calories} kcal</Text>
+                  </View>
                 </View>
-                <View style={[styles.badge, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
-                  <MaterialCommunityIcons name="check-decagram" size={16} color={theme.primary} />
-                  <Text style={[styles.badgeText, { color: theme.primary }]}>PERSONAL COACH</Text>
+
+                <View style={styles.itemsList}>
+                  {(m.items || []).map((food, fIdx) => (
+                    <View key={fIdx} style={styles.foodItemRow}>
+                      <MaterialCommunityIcons name="circle-medium" size={16} color={theme.primary} />
+                      <Text style={[styles.foodItemText, { color: theme.textPrimary }]}>{food}</Text>
+                    </View>
+                  ))}
                 </View>
               </View>
+            ))
+          ) : (
+            <View style={[styles.mealCard, { backgroundColor: theme.surface, borderColor: theme.border, alignItems: 'center', padding: 24 }]}>
+              <MaterialCommunityIcons name="silverware-fork-knife" size={40} color={theme.textSecondary} />
+              <Text style={{ color: theme.heading, fontSize: 16, fontWeight: 'bold', marginTop: 10 }}>No Custom Diet Plan Assigned</Text>
+              <Text style={{ color: theme.textSecondary, fontSize: 13, textAlign: 'center', marginTop: 4 }}>
+                {accountState === CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_UNASSIGNED
+                  ? 'Please select a personal trainer from your gym to receive a customized diet plan.'
+                  : 'A customized nutrition plan will appear here once assigned by your personal coach.'}
+              </Text>
             </View>
-
-            {/* Daily Guidelines Checklist */}
-            <Text style={[styles.sectionTitle, { color: theme.heading }]}>Daily Nutrition Guidelines</Text>
-            <View style={styles.guidelineGrid}>
-              {guidelines.map(item => (
-                <TouchableOpacity
-                  key={item.id}
-                  style={[
-                    styles.guidelineCard,
-                    { backgroundColor: theme.surface, borderColor: theme.border },
-                    item.checked && { backgroundColor: theme.primary + '12', borderColor: theme.primary }
-                  ]}
-                  onPress={() => toggleGuideline(item.id)}
-                >
-                  <MaterialCommunityIcons
-                    name={item.checked ? 'checkbox-marked-circle' : 'checkbox-blank-circle-outline'}
-                    size={22}
-                    color={item.checked ? theme.primary : theme.textSecondary}
-                  />
-                  <View style={styles.guidelineText}>
-                    <Text style={[styles.guidelineTitle, { color: theme.heading }]}>{item.title}</Text>
-                    <Text style={[styles.guidelineSub, { color: theme.textSecondary }]}>{item.sub}</Text>
-                  </View>
-                  <MaterialCommunityIcons name={item.icon} size={20} color={theme.secondary} />
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            {/* Timed Meal Schedule */}
-            <Text style={[styles.sectionTitle, { color: theme.heading, marginTop: 24 }]}>Assigned Meal Schedule</Text>
-
-            <View style={styles.mealsList}>
-              {meals.length > 0 ? (
-                meals.map((m, idx) => (
-                  <View key={m.id || idx} style={[styles.mealCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                    <View style={styles.mealHeader}>
-                      <View style={styles.mealTitleRow}>
-                        <View style={[styles.mealIconBox, { backgroundColor: theme.primary + '1A' }]}>
-                          <MaterialCommunityIcons name="food-apple" size={24} color={theme.primary} />
-                        </View>
-                        <View>
-                          <Text style={[styles.mealType, { color: theme.heading }]}>{m.meal_type}</Text>
-                          <Text style={[styles.mealTime, { color: theme.textSecondary }]}>{m.time_slot}</Text>
-                        </View>
-                      </View>
-                      <View style={[styles.kcalBadge, { backgroundColor: theme.border }]}>
-                        <Text style={[styles.kcalText, { color: theme.primary }]}>{m.target_calories} kcal</Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.itemsList}>
-                      {(m.items || []).map((food, fIdx) => (
-                        <View key={fIdx} style={styles.foodItemRow}>
-                          <MaterialCommunityIcons name="circle-medium" size={16} color={theme.primary} />
-                          <Text style={[styles.foodItemText, { color: theme.textPrimary }]}>{food}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  </View>
-                ))
-              ) : (
-                <View style={[styles.mealCard, { backgroundColor: theme.surface, borderColor: theme.border, alignItems: 'center', padding: 24 }]}>
-                  <MaterialCommunityIcons name="silverware-fork-knife" size={40} color={theme.textSecondary} />
-                  <Text style={{ color: theme.heading, fontSize: 16, fontWeight: 'bold', marginTop: 10 }}>No Custom Diet Plan Assigned</Text>
-                  <Text style={{ color: theme.textSecondary, fontSize: 13, textAlign: 'center', marginTop: 4 }}>
-                    Ask your personal trainer to assign a customized nutrition plan to see your meal schedule here.
-                  </Text>
-                </View>
-              )}
-            </View>
-          </>
-        )}
+          )}
+        </View>
       </ScrollView>
     </View>
   );
@@ -192,10 +205,6 @@ const styles = StyleSheet.create({
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   brandTitle: { fontSize: 20, fontWeight: 'bold' },
   content: { padding: SIZES.padding },
-  lockedCard: { padding: 24, borderRadius: 24, borderWidth: 1, alignItems: 'center', marginTop: 20 },
-  lockIconBox: { width: 80, height: 80, borderRadius: 40, borderWidth: 1, justifyContent: 'center', alignItems: 'center', marginBottom: 16 },
-  lockedTitle: { fontSize: 18, fontWeight: 'bold', textAlign: 'center', marginBottom: 8 },
-  lockedSub: { fontSize: 13, lineHeight: 20, textAlign: 'center', paddingHorizontal: 10 },
   assignedCard: { padding: 18, borderRadius: 20, borderWidth: 1, marginBottom: 24 },
   assignedHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   labelCaps: { fontSize: 10, fontWeight: 'bold', letterSpacing: 1 },
