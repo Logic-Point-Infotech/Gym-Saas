@@ -9,7 +9,9 @@ const getDietPlan = async (req, res, next) => {
     }
 
     const [rows] = await db.query(
-      `SELECT dp.*, u_t.name as trainer_name, u_t.email as trainer_email
+      `SELECT dp.id, dp.client_id, dp.trainer_id, dp.title, dp.daily_calories, dp.daily_protein, dp.daily_carbs, dp.daily_fat,
+              COALESCE(dp.meals_json, '[]'::jsonb) as meals_json,
+              u_t.name as trainer_name, u_t.email as trainer_email
        FROM diet_plans dp
        LEFT JOIN users u_t ON dp.trainer_id = u_t.id
        WHERE dp.client_id = ?
@@ -19,10 +21,15 @@ const getDietPlan = async (req, res, next) => {
 
     if (rows && rows.length > 0) {
       const plan = rows[0];
+      const schedule = typeof plan.meals_json === 'string'
+        ? JSON.parse(plan.meals_json)
+        : (plan.meals_json || []);
+
       return res.json({
         data: {
           ...plan,
-          meal_schedule: typeof plan.meal_schedule === 'string' ? JSON.parse(plan.meal_schedule) : (plan.meal_schedule || [])
+          meal_schedule: schedule,
+          meals: schedule
         }
       });
     }
@@ -42,7 +49,9 @@ const getDietPlanForClient = async (req, res, next) => {
     }
 
     const [rows] = await db.query(
-      `SELECT dp.*, u_t.name as trainer_name, u_t.email as trainer_email
+      `SELECT dp.id, dp.client_id, dp.trainer_id, dp.title, dp.daily_calories, dp.daily_protein, dp.daily_carbs, dp.daily_fat,
+              COALESCE(dp.meals_json, '[]'::jsonb) as meals_json,
+              u_t.name as trainer_name, u_t.email as trainer_email
        FROM diet_plans dp
        LEFT JOIN users u_t ON dp.trainer_id = u_t.id
        WHERE dp.client_id = ?
@@ -55,10 +64,15 @@ const getDietPlanForClient = async (req, res, next) => {
 
     if (rows && rows.length > 0) {
       const plan = rows[0];
+      const schedule = typeof plan.meals_json === 'string'
+        ? JSON.parse(plan.meals_json)
+        : (plan.meals_json || []);
+
       return res.json({
         data: {
           ...plan,
-          meal_schedule: typeof plan.meal_schedule === 'string' ? JSON.parse(plan.meal_schedule) : (plan.meal_schedule || [])
+          meal_schedule: schedule,
+          meals: schedule
         }
       });
     }
@@ -71,7 +85,7 @@ const getDietPlanForClient = async (req, res, next) => {
 };
 
 const publishDietPlan = async (req, res, next) => {
-  const { client_id, title, daily_calories, daily_protein, daily_carbs, daily_fat, meal_schedule } = req.body;
+  const { client_id, title, daily_calories, daily_protein, daily_carbs, daily_fat, meal_schedule, meals } = req.body;
   const trainerId = req.user ? req.user.id : null;
 
   if (!trainerId) {
@@ -83,9 +97,10 @@ const publishDietPlan = async (req, res, next) => {
   }
 
   try {
+    const scheduleToSave = meal_schedule || meals || [];
     const [result] = await db.query(
-      `INSERT INTO diet_plans (trainer_id, client_id, title, daily_calories, daily_protein, daily_carbs, daily_fat, meal_schedule)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO diet_plans (trainer_id, client_id, title, daily_calories, daily_protein, daily_carbs, daily_fat, meals_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
       [
         trainerId,
         client_id,
@@ -94,7 +109,7 @@ const publishDietPlan = async (req, res, next) => {
         parseFloat(daily_protein) || 150,
         parseFloat(daily_carbs) || 220,
         parseFloat(daily_fat) || 65,
-        JSON.stringify(meal_schedule || [])
+        JSON.stringify(scheduleToSave)
       ]
     );
 
