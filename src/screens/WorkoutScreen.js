@@ -104,7 +104,9 @@ const WorkoutScreen = ({ navigation }) => {
         getCurrentMembership().catch(() => null),
         getProfile().catch(() => null)
       ]);
-      setPlan(planData);
+
+      const planObj = planData?.data || planData;
+      setPlan(planObj);
       setHistory(historyData || []);
       setMembership(mem);
       setProfile(prof);
@@ -166,7 +168,7 @@ const WorkoutScreen = ({ navigation }) => {
       <ScrollView style={[styles.container, { backgroundColor: theme.background }]} contentContainerStyle={{ paddingTop: 60 }}>
         <MembershipActivationCard
           featureName="Day-Wise Workout Plans & Exercise Logging"
-          onActivate={() => navigation?.navigate('Memberships')}
+          onActivate={() => navigation?.navigate('Membership')}
         />
       </ScrollView>
     );
@@ -181,7 +183,7 @@ const WorkoutScreen = ({ navigation }) => {
       <View style={styles.header}>
         <Text style={[styles.title, { color: theme.heading }]}>Training Plan</Text>
         <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-          {isTrainerPlan ? `${plan.title || 'Trainer Workout Routine'}` : 'Suggested Weekly Training Split'}
+          {isTrainerPlan ? `${plan.title || plan.name || 'Trainer Workout Routine'}` : 'Suggested Weekly Training Split'}
         </Text>
       </View>
 
