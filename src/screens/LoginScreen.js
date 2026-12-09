@@ -56,14 +56,14 @@ const LoginScreen = ({ navigation }) => {
           </TouchableOpacity>
         </View>
 
-        <Text style={[styles.header, { color: theme.primary }]}>MacroMate</Text>
+        <Text style={[styles.header, { color: theme.primary }]}>VyayamAI</Text>
         <Text style={[styles.subHeader, { color: theme.textSecondary }]}>Client Portal Sign In</Text>
 
         <View style={styles.form}>
           <Text style={[styles.label, { color: theme.heading }]}>Member ID or Email</Text>
           <TextInput
             style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]}
-            placeholder="MM-2026-00001 or client@macromate.com"
+            placeholder="VM-2026-00001 or client@vyayamai.com"
             placeholderTextColor={theme.muted}
             value={memberId}
             onChangeText={setMemberId}

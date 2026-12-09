@@ -40,7 +40,7 @@ export default function TrainerProfileScreen({ onSwitchRole }) {
               <Text style={styles.heroRole}>{user?.email}</Text>
               <View style={styles.heroBadge}>
                 <Ionicons name="card" size={11} color={colors.accent} />
-                <Text style={styles.heroBadgeText}>{user?.member_id || 'MM-2026-T0001'}</Text>
+                <Text style={styles.heroBadgeText}>{user?.member_id || 'VM-2026-T0001'}</Text>
               </View>
             </View>
           </View>
@@ -84,13 +84,13 @@ export default function TrainerProfileScreen({ onSwitchRole }) {
           <Text style={styles.logoutText}>Sign Out</Text>
         </TouchableOpacity>
 
-        <Text style={styles.versionText}>MacroMate Trainer Portal · v2.4.1</Text>
+        <Text style={styles.versionText}>VyayamAI Trainer Portal · v2.4.1</Text>
       </ScrollView>
 
       <ConfirmDialog
         visible={logoutDialog}
         title="Sign Out?"
-        message="Are you sure you want to sign out of MacroMate Trainer Portal?"
+        message="Are you sure you want to sign out of VyayamAI Trainer Portal?"
         onConfirm={handleLogout}
         onCancel={() => setLogoutDialog(false)}
       />

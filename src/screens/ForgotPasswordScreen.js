@@ -68,7 +68,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
             <Text style={[styles.label, { color: theme.heading }]}>Registered Email</Text>
             <TextInput
               style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]}
-              placeholder="athlete@macromate.com"
+              placeholder="athlete@vyayamai.com"
               placeholderTextColor={theme.muted}
               value={email}
               onChangeText={setEmail}

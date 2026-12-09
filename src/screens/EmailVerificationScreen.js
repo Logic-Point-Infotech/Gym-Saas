@@ -16,7 +16,7 @@ import { verifyEmailApi } from '../api/authApi';
 import theme, { SIZES } from '../constants/theme';
 
 const EmailVerificationScreen = ({ route, navigation }) => {
-  const email = route.params?.email || 'athlete@macromate.com';
+  const email = route.params?.email || 'athlete@vyayamai.com';
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');

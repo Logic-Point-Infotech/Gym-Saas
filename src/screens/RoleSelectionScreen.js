@@ -12,7 +12,7 @@ const RoleSelectionScreen = () => {
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.header}>
-          <Text style={[styles.title, { color: theme.primary }]}>MacroMate</Text>
+          <Text style={[styles.title, { color: theme.primary }]}>VyayamAI</Text>
           <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
             Select your portal to continue
           </Text>
@@ -52,7 +52,7 @@ const RoleSelectionScreen = () => {
             <View style={styles.cardInfo}>
               <Text style={[styles.roleTitle, { color: theme.heading }]}>Trainer Portal</Text>
               <Text style={[styles.roleDesc, { color: theme.textSecondary }]}>
-                Manage member clients, assign workout routines, Gemini AI daily briefings, and automated risk scoring.
+                Manage member clients, assign workout routines, Nemotron AI daily briefings, and automated risk scoring.
               </Text>
             </View>
             <View style={[styles.actionBtn, { backgroundColor: theme.surface, borderColor: theme.secondary, borderWidth: 1 }]}>
