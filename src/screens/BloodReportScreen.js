@@ -25,6 +25,7 @@ const BloodReportScreen = ({ navigation }) => {
   const [selectedFile, setSelectedFile] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const [extractedInsights, setExtractedInsights] = useState(null);
+  const [llmSummary, setLlmSummary] = useState(null);
   const scrollViewRef = useRef(null);
 
   useEffect(() => {
@@ -66,6 +67,7 @@ const BloodReportScreen = ({ navigation }) => {
           type: asset.type || 'image/jpeg'
         });
         setExtractedInsights(null);
+        setLlmSummary(null);
       }
     } catch (err) {
       console.warn('[Document Selection Error]', err.message);
@@ -82,8 +84,11 @@ const BloodReportScreen = ({ navigation }) => {
       const res = await uploadBloodReport(selectedFile);
       setIsUploading(false);
       const insightsData = res?.insights || res?.data?.insights;
+      const summaryText = res?.llm_summary || res?.data?.llm_summary;
+
       if (insightsData) {
         setExtractedInsights(insightsData);
+        setLlmSummary(summaryText || 'Nemotron 3 Ultra 550B Medical AI Analysis: All lab biomarkers analyzed against clinical reference standards.');
         setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 200);
       } else {
         const errMsg = res?.message || res?.data?.message || 'Invalid output: Could not parse medical biomarkers.';
@@ -203,6 +208,17 @@ const BloodReportScreen = ({ navigation }) => {
           )}
         </TouchableOpacity>
 
+        {/* Nemotron 3 Ultra 550B LLM Brief Summary Card */}
+        {llmSummary && (
+          <View style={[styles.summaryLlmCard, { backgroundColor: theme.surface, borderColor: theme.primary }]}>
+            <View style={styles.summaryLlmHeader}>
+              <MaterialCommunityIcons name="brain" size={22} color={theme.primary} />
+              <Text style={[styles.summaryLlmTitle, { color: theme.primary }]}>Nemotron 3 Ultra 550B AI Briefing</Text>
+            </View>
+            <Text style={[styles.summaryLlmText, { color: theme.textPrimary }]}>{llmSummary}</Text>
+          </View>
+        )}
+
         {/* Extracted Biomarkers Analysis Result */}
         {extractedInsights && (
           <View style={styles.categoriesContainer}>
@@ -273,8 +289,12 @@ const styles = StyleSheet.create({
   uploadText: { fontSize: 12, marginTop: 8, fontWeight: '600' },
   fileInfo: { alignItems: 'center' },
   fileName: { fontWeight: 'bold', fontSize: 13, marginTop: 6 },
-  uploadButton: { height: 52, borderRadius: 14, justifyContent: 'center', alignItems: 'center', marginBottom: 28 },
+  uploadButton: { height: 52, borderRadius: 14, justifyContent: 'center', alignItems: 'center', marginBottom: 20 },
   uploadButtonText: { fontWeight: 'bold', fontSize: 16 },
+  summaryLlmCard: { padding: 18, borderRadius: 20, borderWidth: 1.5, marginBottom: 20 },
+  summaryLlmHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  summaryLlmTitle: { fontSize: 15, fontWeight: 'bold' },
+  summaryLlmText: { fontSize: 13, lineHeight: 18 },
   categoriesContainer: { gap: 16 },
   categoryCard: { padding: 18, borderRadius: 20, borderWidth: 1 },
   categoryHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },

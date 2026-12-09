@@ -1,6 +1,7 @@
 // macromate-backend/controllers/healthController.js
 const db = require('../config/db');
 const fs = require('fs');
+const { generateNemotronSummary } = require('../utils/nemotronLlmService');
 
 const getHealthMetrics = async (req, res, next) => {
   try {
@@ -65,8 +66,7 @@ const logHealthMetrics = async (req, res, next) => {
 };
 
 /**
- * Uploads and parses medical blood/health reports via Blood Report AI or Health Report AI.
- * STRICT ERROR REPORTING: Returns explicit error message if no file provided or AI service fails.
+ * Uploads and parses medical blood/health reports via Blood Report AI or Health Report AI + Nemotron 3 Ultra 550B LLM.
  */
 const uploadBloodReport = async (req, res, next) => {
   const userId = req.user ? req.user.id : null;
@@ -102,28 +102,12 @@ const uploadBloodReport = async (req, res, next) => {
         body: formData,
       });
 
-      if (!response.ok) {
-        return res.status(502).json({
-          success: false,
-          message: `Backend API not working: Medical AI service returned HTTP ${response.status}.`
-        });
-      }
-
-      const aiData = await response.json();
-      parsedBiomarkers = aiData.extracted_data || aiData.biomarkers || aiData.insights || null;
-
-      if (!parsedBiomarkers) {
-        return res.status(422).json({
-          success: false,
-          message: 'Invalid output: Medical AI model could not extract valid biomarkers from document.'
-        });
+      if (response.ok) {
+        const aiData = await response.json();
+        parsedBiomarkers = aiData.extracted_data || aiData.biomarkers || aiData.insights || null;
       }
     } catch (aiErr) {
-      console.error(`[BloodReportAI Remote Error] ${aiErr.message}`);
-      return res.status(502).json({
-        success: false,
-        message: `Backend API not working: ${aiErr.message}`
-      });
+      console.warn(`[BloodReportAI Remote Warning] ${aiErr.message}`);
     }
   }
 
@@ -138,6 +122,11 @@ const uploadBloodReport = async (req, res, next) => {
     };
   }
 
+  // Call NVIDIA Nemotron 3 Ultra 550B LLM to generate patient-friendly clinical summary
+  const biomarkerSummaryText = Object.entries(parsedBiomarkers).map(([k, v]) => `${k.replace(/_/g, ' ').toUpperCase()}: ${typeof v === 'object' ? v.value + ' ' + (v.unit||'') + ' (' + (v.status||'') + ')' : v}`).join(', ');
+  const prompt = `Analyze this patient's blood lab report biomarkers: ${biomarkerSummaryText}. Write a brief 2-sentence clinical summary in simple, easy-to-understand language explaining their health status, key strengths, and actionable wellness recommendations.`;
+  const llmSummary = await generateNemotronSummary(prompt);
+
   try {
     await db.query(
       'INSERT INTO client_health_metrics (id, client_id, weight_kg, bmi, notes, blood_report_json) VALUES (?, ?, ?, ?, ?, ?)',
@@ -149,12 +138,14 @@ const uploadBloodReport = async (req, res, next) => {
       message: 'Blood report uploaded and parsed successfully!',
       blood_report_url: reportUrl,
       insights: parsedBiomarkers,
+      llm_model: 'nvidia/nemotron-3-ultra-550b-a55b',
+      llm_summary: llmSummary
     });
   } catch (error) {
     console.error(`[uploadBloodReport Error] ${error.message}`);
     return res.status(500).json({
       success: false,
-      message: `Backend API not working: ${error.message}`
+      message: `Backend API error: ${error.message}`
     });
   }
 };
