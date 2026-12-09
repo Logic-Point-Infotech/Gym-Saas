@@ -93,14 +93,15 @@ const getWorkoutPlanForClient = async (req, res, next) => {
 };
 
 const publishWorkoutPlan = async (req, res, next) => {
-  const { client_id, title, name, split_type, description, days, workout_days } = req.body;
+  const targetClientId = req.body.client_id || req.body.clientId || req.body.clientUser || req.body.user_id;
+  const { title, name, split_type, description, days, workout_days } = req.body;
   const trainerId = req.user ? req.user.id : null;
 
   if (!trainerId) {
     return res.status(401).json({ message: 'Unauthorized session' });
   }
 
-  if (!client_id) {
+  if (!targetClientId) {
     return res.status(400).json({ message: 'Client ID is required' });
   }
 
@@ -113,11 +114,12 @@ const publishWorkoutPlan = async (req, res, next) => {
 
     const [result] = await connection.query(
       `INSERT INTO workout_plans (trainer_id, client_id, name, title, description, created_at)
-       VALUES (?, ?, ?, ?, ?, NOW())`,
-      [trainerId, client_id, planTitle, planTitle, planDesc]
+       VALUES (?, ?, ?, ?, ?, NOW())
+       RETURNING id`,
+      [trainerId, targetClientId, planTitle, planTitle, planDesc]
     );
 
-    const insertedPlanId = result.insertId || Date.now();
+    const insertedPlanId = (result && result.length > 0) ? result[0].id : (result.insertId || Date.now());
     const daysList = days || workout_days || [];
 
     for (let i = 0; i < daysList.length; i++) {

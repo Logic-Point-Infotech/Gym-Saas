@@ -91,14 +91,15 @@ const getDietPlanForClient = async (req, res, next) => {
 };
 
 const publishDietPlan = async (req, res, next) => {
-  const { client_id, title, daily_calories, daily_protein, daily_carbs, daily_fat, meal_schedule, meals } = req.body;
+  const targetClientId = req.body.client_id || req.body.clientId || req.body.clientUser || req.body.user_id;
+  const { title, daily_calories, daily_protein, daily_carbs, daily_fat, meal_schedule, meals } = req.body;
   const trainerId = req.user ? req.user.id : null;
 
   if (!trainerId) {
     return res.status(401).json({ message: 'Unauthorized session' });
   }
 
-  if (!client_id) {
+  if (!targetClientId) {
     return res.status(400).json({ message: 'Client ID is required' });
   }
 
@@ -106,10 +107,11 @@ const publishDietPlan = async (req, res, next) => {
     const scheduleToSave = meal_schedule || meals || [];
     const [result] = await db.query(
       `INSERT INTO diet_plans (trainer_id, client_id, title, daily_calories, daily_protein, daily_carbs, daily_fat, meals_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+       RETURNING id`,
       [
         trainerId,
-        client_id,
+        targetClientId,
         title || 'Custom Diet & Nutrition Guidelines',
         parseInt(daily_calories) || 2200,
         parseFloat(daily_protein) || 150,
@@ -119,9 +121,11 @@ const publishDietPlan = async (req, res, next) => {
       ]
     );
 
+    const insertedPlanId = (result && result.length > 0) ? result[0].id : (result.insertId || Date.now());
+
     return res.status(201).json({
       message: 'Diet plan assigned and published successfully!',
-      plan_id: result.insertId || Date.now()
+      plan_id: insertedPlanId
     });
   } catch (err) {
     console.error(`[publishDietPlan Error] ${err.message}`);
