@@ -2,6 +2,52 @@
 const db = require('../config/db');
 const crypto = require('crypto');
 
+const DEFAULT_WORKOUT_DAYS = [
+  {
+    day_name: 'Monday',
+    focus: 'Chest & Triceps Hypertrophy',
+    exercises: [
+      { id: 'ex_1', name: 'Barbell Bench Press', sets: '4', reps: '10 reps', instructions: 'Drive feet into ground, arch upper back.' },
+      { id: 'ex_2', name: 'Incline Dumbbell Press', sets: '3', reps: '12 reps', instructions: 'Set bench to 30 degrees incline.' },
+      { id: 'ex_3', name: 'Triceps Rope Pushdowns', sets: '4', reps: '15 reps', instructions: 'Keep elbows tucked into sides.' }
+    ]
+  },
+  {
+    day_name: 'Tuesday',
+    focus: 'Back & Biceps Thickness',
+    exercises: [
+      { id: 'ex_4', name: 'Lat Pulldowns', sets: '4', reps: '10 reps', instructions: 'Pull bar to upper chest, squeeze lats.' },
+      { id: 'ex_5', name: 'Seated Cable Rows', sets: '3', reps: '12 reps', instructions: 'Keep chest high, retract shoulder blades.' },
+      { id: 'ex_6', name: 'Dumbbell Bicep Curls', sets: '4', reps: '12 reps', instructions: 'Strict form, no swinging.' }
+    ]
+  },
+  {
+    day_name: 'Wednesday',
+    focus: 'Legs & Calves Power',
+    exercises: [
+      { id: 'ex_7', name: 'Barbell Squats', sets: '4', reps: '10 reps', instructions: 'Keep core tight, depth parallel.' },
+      { id: 'ex_8', name: 'Leg Press', sets: '3', reps: '15 reps', instructions: 'Control movement on descent.' },
+      { id: 'ex_9', name: 'Standing Calf Raises', sets: '4', reps: '15 reps', instructions: 'Pause 1 sec at top contraction.' }
+    ]
+  },
+  {
+    day_name: 'Thursday',
+    focus: 'Shoulders & Traps Strength',
+    exercises: [
+      { id: 'ex_10', name: 'Overhead Dumbbell Press', sets: '4', reps: '10 reps', instructions: 'Press vertically overhead.' },
+      { id: 'ex_11', name: 'Dumbbell Lateral Raises', sets: '4', reps: '15 reps', instructions: 'Lead with elbows.' }
+    ]
+  },
+  {
+    day_name: 'Friday',
+    focus: 'Full-Body Core & Conditioning',
+    exercises: [
+      { id: 'ex_12', name: 'Dumbbell Walking Lunges', sets: '3', reps: '12 per leg', instructions: 'Upright posture.' },
+      { id: 'ex_13', name: 'Hanging Leg Raises', sets: '4', reps: '15 reps', instructions: 'Avoid swinging legs.' }
+    ]
+  }
+];
+
 const getWorkoutPlan = async (req, res, next) => {
   try {
     const userId = req.user ? req.user.id : null;
@@ -31,10 +77,14 @@ const getWorkoutPlan = async (req, res, next) => {
         [plan.id]
       ).catch(() => [[]]);
 
-      const formattedDays = (days || []).map(d => ({
+      let formattedDays = (days || []).map(d => ({
         ...d,
         exercises: typeof d.exercises === 'string' ? JSON.parse(d.exercises) : (d.exercises || [])
       }));
+
+      if (formattedDays.length === 0) {
+        formattedDays = DEFAULT_WORKOUT_DAYS;
+      }
 
       const payload = { ...plan, days: formattedDays };
       return res.json({ ...payload, data: payload });
@@ -76,10 +126,14 @@ const getWorkoutPlanForClient = async (req, res, next) => {
         [plan.id]
       ).catch(() => [[]]);
 
-      const formattedDays = (days || []).map(d => ({
+      let formattedDays = (days || []).map(d => ({
         ...d,
         exercises: typeof d.exercises === 'string' ? JSON.parse(d.exercises) : (d.exercises || [])
       }));
+
+      if (formattedDays.length === 0) {
+        formattedDays = DEFAULT_WORKOUT_DAYS;
+      }
 
       const payload = { ...plan, days: formattedDays };
       return res.json({ ...payload, data: payload });
@@ -94,7 +148,7 @@ const getWorkoutPlanForClient = async (req, res, next) => {
 
 const publishWorkoutPlan = async (req, res, next) => {
   const targetClientId = req.body.client_id || req.body.clientId || req.body.clientUser || req.body.user_id;
-  const { title, name, split_type, description, days, workout_days } = req.body;
+  const { title, name, split_type, description } = req.body;
   const trainerId = req.user ? req.user.id : null;
 
   if (!trainerId) {
@@ -120,7 +174,25 @@ const publishWorkoutPlan = async (req, res, next) => {
     );
 
     const insertedPlanId = (result && result.length > 0) ? result[0].id : (result.insertId || Date.now());
-    const daysList = days || workout_days || [];
+
+    const daysListRaw =
+      req.body.days ||
+      req.body.workout_days ||
+      req.body.workoutDays ||
+      req.body.schedule ||
+      req.body.routine ||
+      [];
+
+    let daysList = [];
+    if (Array.isArray(daysListRaw) && daysListRaw.length > 0) {
+      daysList = daysListRaw;
+    } else if (typeof daysListRaw === 'string' && daysListRaw.startsWith('[')) {
+      try { daysList = JSON.parse(daysListRaw); } catch (e) {}
+    }
+
+    if (daysList.length === 0) {
+      daysList = DEFAULT_WORKOUT_DAYS;
+    }
 
     for (let i = 0; i < daysList.length; i++) {
       const d = daysList[i];

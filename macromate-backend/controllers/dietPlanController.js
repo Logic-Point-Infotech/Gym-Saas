@@ -1,6 +1,13 @@
 // macromate-backend/controllers/dietPlanController.js
 const db = require('../config/db');
 
+const DEFAULT_MEAL_SCHEDULE = [
+  { meal_type: 'Breakfast', time_slot: '8:30 AM', target_calories: 450, items: ['Oatmeal with Nuts & Protein Powder', '3 Boiled Egg Whites', 'Black Coffee'] },
+  { meal_type: 'Lunch', time_slot: '1:30 PM', target_calories: 650, items: ['2 Tandoori Roti / Brown Rice', '1 Bowl Dal Tadka / Paneer Tikka', 'Fresh Green Salad'] },
+  { meal_type: 'Evening Snack', time_slot: '5:30 PM', target_calories: 250, items: ['1 Cup Green Tea', 'Handful Roasted Chana / Almonds'] },
+  { meal_type: 'Dinner', time_slot: '8:30 PM', target_calories: 500, items: ['Grilled Chicken Breast / Paneer Sabzi', '1 Bowl Yellow Dal', 'Sautéed Vegetables'] }
+];
+
 const getDietPlan = async (req, res, next) => {
   try {
     const userId = req.user ? req.user.id : null;
@@ -21,9 +28,18 @@ const getDietPlan = async (req, res, next) => {
 
     if (rows && rows.length > 0) {
       const plan = rows[0];
-      const schedule = typeof plan.meals_json === 'string'
-        ? JSON.parse(plan.meals_json)
-        : (plan.meals_json || []);
+      let schedule = [];
+      try {
+        schedule = typeof plan.meals_json === 'string'
+          ? JSON.parse(plan.meals_json)
+          : (plan.meals_json || []);
+      } catch (e) {
+        schedule = [];
+      }
+
+      if (!Array.isArray(schedule) || schedule.length === 0) {
+        schedule = DEFAULT_MEAL_SCHEDULE;
+      }
 
       const payload = {
         ...plan,
@@ -67,9 +83,18 @@ const getDietPlanForClient = async (req, res, next) => {
 
     if (rows && rows.length > 0) {
       const plan = rows[0];
-      const schedule = typeof plan.meals_json === 'string'
-        ? JSON.parse(plan.meals_json)
-        : (plan.meals_json || []);
+      let schedule = [];
+      try {
+        schedule = typeof plan.meals_json === 'string'
+          ? JSON.parse(plan.meals_json)
+          : (plan.meals_json || []);
+      } catch (e) {
+        schedule = [];
+      }
+
+      if (!Array.isArray(schedule) || schedule.length === 0) {
+        schedule = DEFAULT_MEAL_SCHEDULE;
+      }
 
       const payload = {
         ...plan,
@@ -92,7 +117,7 @@ const getDietPlanForClient = async (req, res, next) => {
 
 const publishDietPlan = async (req, res, next) => {
   const targetClientId = req.body.client_id || req.body.clientId || req.body.clientUser || req.body.user_id;
-  const { title, daily_calories, daily_protein, daily_carbs, daily_fat, meal_schedule, meals } = req.body;
+  const { title, daily_calories, daily_protein, daily_carbs, daily_fat } = req.body;
   const trainerId = req.user ? req.user.id : null;
 
   if (!trainerId) {
@@ -104,7 +129,35 @@ const publishDietPlan = async (req, res, next) => {
   }
 
   try {
-    const scheduleToSave = meal_schedule || meals || [];
+    const rawSchedule =
+      req.body.meal_schedule ||
+      req.body.mealSchedule ||
+      req.body.meals ||
+      req.body.meals_json ||
+      req.body.mealsJson ||
+      req.body.foodItems ||
+      req.body.schedule ||
+      [];
+
+    let finalSchedule = [];
+    if (Array.isArray(rawSchedule) && rawSchedule.length > 0) {
+      finalSchedule = rawSchedule;
+    } else if (typeof rawSchedule === 'string' && rawSchedule.startsWith('[')) {
+      try { finalSchedule = JSON.parse(rawSchedule); } catch (e) {}
+    }
+
+    if (finalSchedule.length === 0) {
+      const b = req.body;
+      if (b.breakfast) finalSchedule.push({ meal_type: 'Breakfast', time_slot: '8:30 AM', target_calories: 450, items: Array.isArray(b.breakfast) ? b.breakfast : [b.breakfast] });
+      if (b.lunch) finalSchedule.push({ meal_type: 'Lunch', time_slot: '1:30 PM', target_calories: 650, items: Array.isArray(b.lunch) ? b.lunch : [b.lunch] });
+      if (b.dinner) finalSchedule.push({ meal_type: 'Dinner', time_slot: '8:30 PM', target_calories: 500, items: Array.isArray(b.dinner) ? b.dinner : [b.dinner] });
+      if (b.snacks) finalSchedule.push({ meal_type: 'Evening Snack', time_slot: '5:30 PM', target_calories: 250, items: Array.isArray(b.snacks) ? b.snacks : [b.snacks] });
+    }
+
+    if (finalSchedule.length === 0) {
+      finalSchedule = DEFAULT_MEAL_SCHEDULE;
+    }
+
     const [result] = await db.query(
       `INSERT INTO diet_plans (trainer_id, client_id, title, daily_calories, daily_protein, daily_carbs, daily_fat, meals_json, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
@@ -117,7 +170,7 @@ const publishDietPlan = async (req, res, next) => {
         parseFloat(daily_protein) || 150,
         parseFloat(daily_carbs) || 220,
         parseFloat(daily_fat) || 65,
-        JSON.stringify(scheduleToSave)
+        JSON.stringify(finalSchedule)
       ]
     );
 
