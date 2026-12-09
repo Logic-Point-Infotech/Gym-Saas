@@ -1,10 +1,5 @@
 // macromate-backend/controllers/messageController.js
 const db = require('../config/db');
-const crypto = require('crypto');
-
-function generateCuid() {
-  return 'msg_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
-}
 
 // Get messages between current user and target user
 const getMessages = async (req, res, next) => {
@@ -21,7 +16,8 @@ const getMessages = async (req, res, next) => {
 
   try {
     const [messages] = await db.query(
-      `SELECT m.*, u_sender.name as sender_name, u_receiver.name as receiver_name
+      `SELECT m.id, m.sender_id, m.receiver_id, m.content, m.content as message, m.is_read, m.created_at,
+              u_sender.name as sender_name, u_receiver.name as receiver_name
        FROM messages m
        JOIN users u_sender ON m.sender_id = u_sender.id
        JOIN users u_receiver ON m.receiver_id = u_receiver.id
@@ -34,7 +30,7 @@ const getMessages = async (req, res, next) => {
     await db.query(
       'UPDATE messages SET is_read = TRUE WHERE sender_id = ? AND receiver_id = ? AND is_read = FALSE',
       [targetUserId, currentUserId]
-    );
+    ).catch(() => {});
 
     return res.json({ count: messages.length, data: messages || [] });
   } catch (err) {
@@ -53,7 +49,8 @@ const getConversation = async (req, res, next) => {
 
   try {
     const [messages] = await db.query(
-      `SELECT m.*, u_sender.name as sender_name, u_receiver.name as receiver_name
+      `SELECT m.id, m.sender_id, m.receiver_id, m.content, m.content as message, m.is_read, m.created_at,
+              u_sender.name as sender_name, u_receiver.name as receiver_name
        FROM messages m
        JOIN users u_sender ON m.sender_id = u_sender.id
        JOIN users u_receiver ON m.receiver_id = u_receiver.id
@@ -84,26 +81,23 @@ const sendMessage = async (req, res, next) => {
   }
 
   try {
-    const msgId = generateCuid();
     const cleanMessage = message.trim();
 
-    // Check sender gym_id
-    const [userRows] = await db.query('SELECT gym_id FROM users WHERE id = ?', [currentUserId]);
-    const gymId = (userRows && userRows.length > 0) ? userRows[0].gym_id : null;
-
-    await db.query(
-      `INSERT INTO messages (id, sender_id, receiver_id, gym_id, message, is_read, created_at)
-       VALUES (?, ?, ?, ?, ?, FALSE, NOW())`,
-      [msgId, currentUserId, receiver_id, gymId, cleanMessage]
+    const [result] = await db.query(
+      `INSERT INTO messages (sender_id, receiver_id, content, is_read, created_at)
+       VALUES (?, ?, ?, FALSE, NOW())`,
+      [currentUserId, receiver_id, cleanMessage]
     );
+
+    const insertedMsgId = result.insertId || Date.now();
 
     return res.status(201).json({
       message: 'Message sent successfully!',
       data: {
-        id: msgId,
+        id: insertedMsgId,
         sender_id: currentUserId,
         receiver_id,
-        gym_id: gymId,
+        content: cleanMessage,
         message: cleanMessage,
         is_read: false,
         created_at: new Date().toISOString()
