@@ -25,12 +25,15 @@ const getDietPlan = async (req, res, next) => {
         ? JSON.parse(plan.meals_json)
         : (plan.meals_json || []);
 
+      const payload = {
+        ...plan,
+        meal_schedule: schedule,
+        meals: schedule
+      };
+
       return res.json({
-        data: {
-          ...plan,
-          meal_schedule: schedule,
-          meals: schedule
-        }
+        ...payload,
+        data: payload
       });
     }
 
@@ -68,12 +71,15 @@ const getDietPlanForClient = async (req, res, next) => {
         ? JSON.parse(plan.meals_json)
         : (plan.meals_json || []);
 
+      const payload = {
+        ...plan,
+        meal_schedule: schedule,
+        meals: schedule
+      };
+
       return res.json({
-        data: {
-          ...plan,
-          meal_schedule: schedule,
-          meals: schedule
-        }
+        ...payload,
+        data: payload
       });
     }
 

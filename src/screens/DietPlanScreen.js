@@ -35,7 +35,16 @@ const DietPlanScreen = ({ navigation }) => {
         getCurrentMembership().catch(() => null),
         getProfile().catch(() => null)
       ]);
-      if (res && res.data) setDietPlan(res.data);
+
+      const planObj = res?.data || res;
+      if (planObj && typeof planObj === 'object') {
+        const scheduleList = planObj.meals || planObj.meal_schedule || planObj.meals_json || [];
+        setDietPlan({
+          ...planObj,
+          meals: Array.isArray(scheduleList) ? scheduleList : (typeof scheduleList === 'string' ? JSON.parse(scheduleList) : [])
+        });
+      }
+
       setMembership(mem);
       setProfile(prof);
     } catch (err) {
@@ -80,13 +89,13 @@ const DietPlanScreen = ({ navigation }) => {
       >
         <MembershipActivationCard
           featureName="Personalized Nutrition & Diet Strategy"
-          onActivate={() => navigation?.navigate('Memberships')}
+          onActivate={() => navigation?.navigate('Membership')}
         />
       </ScrollView>
     );
   }
 
-  const meals = dietPlan?.meals || [];
+  const meals = dietPlan?.meals || dietPlan?.meal_schedule || [];
   const assignedCoachName = profile?.trainer_name || membership?.trainer_name || dietPlan?.trainer_name;
 
   return (
@@ -162,17 +171,17 @@ const DietPlanScreen = ({ navigation }) => {
                       <MaterialCommunityIcons name="food-apple" size={24} color={theme.primary} />
                     </View>
                     <View>
-                      <Text style={[styles.mealType, { color: theme.heading }]}>{m.meal_type}</Text>
-                      <Text style={[styles.mealTime, { color: theme.textSecondary }]}>{m.time_slot}</Text>
+                      <Text style={[styles.mealType, { color: theme.heading }]}>{m.meal_type || m.title || `Meal ${idx + 1}`}</Text>
+                      <Text style={[styles.mealTime, { color: theme.textSecondary }]}>{m.time_slot || m.time || 'Daily'}</Text>
                     </View>
                   </View>
                   <View style={[styles.kcalBadge, { backgroundColor: theme.border }]}>
-                    <Text style={[styles.kcalText, { color: theme.primary }]}>{m.target_calories} kcal</Text>
+                    <Text style={[styles.kcalText, { color: theme.primary }]}>{m.target_calories || m.calories || 450} kcal</Text>
                   </View>
                 </View>
 
                 <View style={styles.itemsList}>
-                  {(m.items || []).map((food, fIdx) => (
+                  {(m.items || m.food_items || []).map((food, fIdx) => (
                     <View key={fIdx} style={styles.foodItemRow}>
                       <MaterialCommunityIcons name="circle-medium" size={16} color={theme.primary} />
                       <Text style={[styles.foodItemText, { color: theme.textPrimary }]}>{food}</Text>

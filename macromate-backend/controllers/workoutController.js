@@ -23,22 +23,21 @@ const getWorkoutPlan = async (req, res, next) => {
 
     if (plans && plans.length > 0) {
       const plan = plans[0];
-      const [days] = await db.query('SELECT * FROM workout_days WHERE plan_id = ? ORDER BY day_number', [plan.id]).catch(() => [[]]);
+      const [days] = await db.query(
+        `SELECT id, plan_id, day_name, focus, COALESCE(exercises, '[]'::jsonb) as exercises
+         FROM workout_days
+         WHERE plan_id = ?
+         ORDER BY id ASC`,
+        [plan.id]
+      ).catch(() => [[]]);
 
-      const nestedDays = await Promise.all(
-        (days || []).map(async (day) => {
-          const [exercises] = await db.query(
-            `SELECT wde.*, e.name, e.muscle_group, e.equipment, e.description
-             FROM workout_day_exercises wde
-             LEFT JOIN exercises e ON wde.exercise_id = e.id
-             WHERE wde.day_id = ?
-             ORDER BY wde.order_index`,
-            [day.id]
-          ).catch(() => [[]]);
-          return { ...day, exercises: exercises || [] };
-        })
-      );
-      return res.json({ ...plan, days: nestedDays });
+      const formattedDays = (days || []).map(d => ({
+        ...d,
+        exercises: typeof d.exercises === 'string' ? JSON.parse(d.exercises) : (d.exercises || [])
+      }));
+
+      const payload = { ...plan, days: formattedDays };
+      return res.json({ ...payload, data: payload });
     }
 
     return res.json(null);
@@ -69,22 +68,21 @@ const getWorkoutPlanForClient = async (req, res, next) => {
 
     if (plans && plans.length > 0) {
       const plan = plans[0];
-      const [days] = await db.query('SELECT * FROM workout_days WHERE plan_id = ? ORDER BY day_number', [plan.id]).catch(() => [[]]);
+      const [days] = await db.query(
+        `SELECT id, plan_id, day_name, focus, COALESCE(exercises, '[]'::jsonb) as exercises
+         FROM workout_days
+         WHERE plan_id = ?
+         ORDER BY id ASC`,
+        [plan.id]
+      ).catch(() => [[]]);
 
-      const nestedDays = await Promise.all(
-        (days || []).map(async (day) => {
-          const [exercises] = await db.query(
-            `SELECT wde.*, e.name, e.muscle_group, e.equipment, e.description
-             FROM workout_day_exercises wde
-             LEFT JOIN exercises e ON wde.exercise_id = e.id
-             WHERE wde.day_id = ?
-             ORDER BY wde.order_index`,
-            [day.id]
-          ).catch(() => [[]]);
-          return { ...day, exercises: exercises || [] };
-        })
-      );
-      return res.json({ data: { ...plan, days: nestedDays } });
+      const formattedDays = (days || []).map(d => ({
+        ...d,
+        exercises: typeof d.exercises === 'string' ? JSON.parse(d.exercises) : (d.exercises || [])
+      }));
+
+      const payload = { ...plan, days: formattedDays };
+      return res.json({ ...payload, data: payload });
     }
 
     return res.json({ data: null });
@@ -124,23 +122,12 @@ const publishWorkoutPlan = async (req, res, next) => {
 
     for (let i = 0; i < daysList.length; i++) {
       const d = daysList[i];
-      const [dayResult] = await connection.query(
-        `INSERT INTO workout_days (plan_id, day_number, day_name, focus)
-         VALUES (?, ?, ?, ?)`,
-        [insertedPlanId, i + 1, d.day_name || `Day ${i + 1}`, d.focus || 'Training']
-      );
-
-      const insertedDayId = dayResult.insertId || (i + 1);
       const exList = d.exercises || [];
-
-      for (let j = 0; j < exList.length; j++) {
-        const ex = exList[j];
-        await connection.query(
-          `INSERT INTO workout_day_exercises (day_id, exercise_id, sets, reps, order_index)
-           VALUES (?, ?, ?, ?, ?)`,
-          [insertedDayId, ex.exercise_id || ex.id || 'ex_custom', parseInt(ex.sets) || 4, String(ex.reps || '12 reps'), j + 1]
-        ).catch(() => {});
-      }
+      await connection.query(
+        `INSERT INTO workout_days (plan_id, day_name, focus, exercises)
+         VALUES (?, ?, ?, ?)`,
+        [insertedPlanId, d.day_name || `Day ${i + 1}`, d.focus || 'Training', JSON.stringify(exList)]
+      );
     }
 
     await connection.commit();
