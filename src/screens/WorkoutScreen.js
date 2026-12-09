@@ -94,6 +94,7 @@ const WorkoutScreen = ({ navigation }) => {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [expandedDay, setExpandedDay] = useState(0);
+  const [activeTab, setActiveTab] = useState('trainer'); // 'trainer' or 'suggested'
   const [doneExercises, setDoneExercises] = useState({}); // { dayId_exId: true }
 
   const fetchData = async () => {
@@ -110,6 +111,12 @@ const WorkoutScreen = ({ navigation }) => {
       setHistory(historyData || []);
       setMembership(mem);
       setProfile(prof);
+
+      if (planObj && planObj.days && planObj.days.length > 0) {
+        setActiveTab('trainer');
+      } else {
+        setActiveTab('suggested');
+      }
     } catch (err) {
       console.warn('[WorkoutScreen Error]', err.message);
     } finally {
@@ -174,17 +181,53 @@ const WorkoutScreen = ({ navigation }) => {
     );
   }
 
-  // Display trainer-provided plan if available, otherwise display Day-Wise Suggested Workouts
-  const displayDays = (plan && plan.days && plan.days.length > 0) ? plan.days : SUGGESTED_DAY_WORKOUTS;
-  const isTrainerPlan = !!(plan && plan.days && plan.days.length > 0);
+  const hasTrainerPlan = !!(plan && plan.days && plan.days.length > 0);
+  const displayDays = (activeTab === 'trainer' && hasTrainerPlan)
+    ? plan.days
+    : SUGGESTED_DAY_WORKOUTS;
 
   return (
     <ScrollView style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.header}>
         <Text style={[styles.title, { color: theme.heading }]}>Training Plan</Text>
         <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-          {isTrainerPlan ? `${plan.title || plan.name || 'Trainer Workout Routine'}` : 'Suggested Weekly Training Split'}
+          {hasTrainerPlan ? `${plan.title || plan.name || 'Trainer Workout Routine'}` : 'Customized & Suggested Workout Routines'}
         </Text>
+      </View>
+
+      {/* Routine Type Switcher (Trainer Assigned vs Suggested Split) */}
+      <View style={styles.tabSelectorRow}>
+        <TouchableOpacity
+          style={[
+            styles.tabSelectorBtn,
+            {
+              backgroundColor: activeTab === 'trainer' ? theme.primary : theme.surface,
+              borderColor: activeTab === 'trainer' ? theme.primary : theme.border
+            }
+          ]}
+          onPress={() => setActiveTab('trainer')}
+        >
+          <Icon name="account-tie" size={18} color={activeTab === 'trainer' ? theme.onPrimary : theme.primary} />
+          <Text style={[styles.tabSelectorText, { color: activeTab === 'trainer' ? theme.onPrimary : theme.heading }]}>
+            Trainer Routine
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[
+            styles.tabSelectorBtn,
+            {
+              backgroundColor: activeTab === 'suggested' ? theme.primary : theme.surface,
+              borderColor: activeTab === 'suggested' ? theme.primary : theme.border
+            }
+          ]}
+          onPress={() => setActiveTab('suggested')}
+        >
+          <Icon name="dumbbell" size={18} color={activeTab === 'suggested' ? theme.onPrimary : theme.primary} />
+          <Text style={[styles.tabSelectorText, { color: activeTab === 'suggested' ? theme.onPrimary : theme.heading }]}>
+            Suggested Split
+          </Text>
+        </TouchableOpacity>
       </View>
 
       {/* Prompt to select a trainer if with-trainer option selected but unassigned */}
@@ -204,39 +247,56 @@ const WorkoutScreen = ({ navigation }) => {
         </TouchableOpacity>
       )}
 
-      {displayDays.map((day, index) => (
-        <View key={day.id || index} style={styles.daySection}>
+      {/* If Trainer Tab active but no trainer plan published yet */}
+      {activeTab === 'trainer' && !hasTrainerPlan ? (
+        <View style={[styles.emptyTrainerPlanCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Icon name="account-clock-outline" size={48} color={theme.primary} />
+          <Text style={[styles.emptyTrainerTitle, { color: theme.heading }]}>No Trainer Routine Assigned Yet</Text>
+          <Text style={[styles.emptyTrainerSub, { color: theme.textSecondary }]}>
+            Your personal coach will assign a customized workout routine to your profile. Switch to "Suggested Split" to follow weekly training routines in the meantime.
+          </Text>
           <TouchableOpacity
-            onPress={() => setExpandedDay(expandedDay === index ? -1 : index)}
-            style={[styles.dayHeader, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            style={[styles.switchSplitBtn, { backgroundColor: theme.primary }]}
+            onPress={() => setActiveTab('suggested')}
           >
-            <View>
-              <Text style={[styles.dayName, { color: theme.primary }]}>{day.day_name}</Text>
-              <Text style={[styles.dayFocus, { color: theme.heading }]}>{day.focus}</Text>
-            </View>
-            <Icon name={expandedDay === index ? "chevron-up" : "chevron-down"} size={24} color={theme.textSecondary} />
+            <Text style={[styles.switchSplitBtnText, { color: theme.onPrimary }]}>View Suggested Split</Text>
           </TouchableOpacity>
-
-          {expandedDay === index && (
-            <View style={[styles.exercisesBox, { backgroundColor: theme.surface + '88', borderColor: theme.border }]}>
-              {(day.exercises || []).map((ex, exIdx) => (
-                <ExerciseItem
-                  key={ex.id || exIdx}
-                  exercise={ex}
-                  isDone={!!doneExercises[`${day.id}_${ex.id}`]}
-                  onToggle={() => handleToggle(day.id, ex.id)}
-                />
-              ))}
-              <TouchableOpacity
-                style={[styles.completeBtn, { backgroundColor: theme.primary }]}
-                onPress={() => handleComplete(day)}
-              >
-                <Text style={[styles.completeText, { color: theme.onPrimary }]}>Complete {day.day_name}</Text>
-              </TouchableOpacity>
-            </View>
-          )}
         </View>
-      ))}
+      ) : (
+        displayDays.map((day, index) => (
+          <View key={day.id || index} style={styles.daySection}>
+            <TouchableOpacity
+              onPress={() => setExpandedDay(expandedDay === index ? -1 : index)}
+              style={[styles.dayHeader, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            >
+              <View>
+                <Text style={[styles.dayName, { color: theme.primary }]}>{day.day_name}</Text>
+                <Text style={[styles.dayFocus, { color: theme.heading }]}>{day.focus}</Text>
+              </View>
+              <Icon name={expandedDay === index ? "chevron-up" : "chevron-down"} size={24} color={theme.textSecondary} />
+            </TouchableOpacity>
+
+            {expandedDay === index && (
+              <View style={[styles.exercisesBox, { backgroundColor: theme.surface + '88', borderColor: theme.border }]}>
+                {(day.exercises || []).map((ex, exIdx) => (
+                  <ExerciseItem
+                    key={ex.id || exIdx}
+                    exercise={ex}
+                    isDone={!!doneExercises[`${day.id}_${ex.id}`]}
+                    onToggle={() => handleToggle(day.id, ex.id)}
+                  />
+                ))}
+                <TouchableOpacity
+                  style={[styles.completeBtn, { backgroundColor: theme.primary }]}
+                  onPress={() => handleComplete(day)}
+                >
+                  <Text style={[styles.completeText, { color: theme.onPrimary }]}>Complete {day.day_name}</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        ))
+      )}
 
       <View style={{ height: 40 }} />
     </ScrollView>
@@ -246,12 +306,20 @@ const WorkoutScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  header: { padding: 20, paddingTop: 60 },
+  header: { padding: 20, paddingTop: 60, paddingBottom: 10 },
   title: { fontSize: 28, fontWeight: 'bold' },
   subtitle: { fontSize: 14, marginTop: 4 },
+  tabSelectorRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, marginBottom: 16 },
+  tabSelectorBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 48, borderRadius: 14, borderWidth: 1 },
+  tabSelectorText: { fontSize: 13, fontWeight: 'bold' },
   trainerPromptBox: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 20, marginBottom: 16, padding: 16, borderRadius: 16, borderWidth: 1.5 },
   promptTitle: { fontSize: 15, fontWeight: 'bold' },
   promptSub: { fontSize: 12, marginTop: 2, lineHeight: 16 },
+  emptyTrainerPlanCard: { marginHorizontal: 20, padding: 24, borderRadius: 20, borderWidth: 1, alignItems: 'center', marginVertical: 10 },
+  emptyTrainerTitle: { fontSize: 18, fontWeight: 'bold', marginTop: 12, textAlign: 'center' },
+  emptyTrainerSub: { fontSize: 13, textAlign: 'center', marginTop: 6, lineHeight: 18, marginBottom: 16 },
+  switchSplitBtn: { paddingVertical: 12, paddingHorizontal: 20, borderRadius: 12 },
+  switchSplitBtnText: { fontWeight: 'bold', fontSize: 14 },
   daySection: { marginHorizontal: 20, marginBottom: 12 },
   dayHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderRadius: 16, borderWidth: 1 },
   dayName: { fontSize: 10, fontWeight: 'bold', textTransform: 'uppercase' },
