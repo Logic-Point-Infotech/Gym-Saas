@@ -39,6 +39,21 @@
 * **Vercel Serverless Function**: Backend hosted on **Vercel Serverless Functions** (`https://gym-saas-src.vercel.app/api`).
 * **Supabase PostgreSQL**: Connected to cloud Supabase PostgreSQL pooler (`aws-0-ap-south-1.pooler.supabase.com:6543`).
 
+### Phase 5: AI Clinical Analysis & UX Expansion (v2.x Commits)
+* **NVIDIA Nemotron 3 Ultra 550B LLM**: Integrated via `macromate-backend/utils/nemotronLlmService.js` for patient-friendly clinical blood report biomarker summaries and meal AI nutrition insights.
+* **Workout Tab Toggle**: Added `Trainer Routine` and `Suggested Split` tab switcher in `src/screens/WorkoutScreen.js`.
+* **Flexible Login Identifiers**: Expanded `loginClient` and `loginTrainer` queries to accept email, full Member ID, short identifiers, and email prefixes.
+* **Rebrand & Demo Seeding**: Replaced remaining `MacroMate` UI branding with `VyayamAI` across auth/role/trainer screens and added `seedPresentationAccounts.js`.
+
+### Phase 6: v3.0.0 Stability, Auth & UX Hardening
+* **Safe JSON & Food Formatting (`src/utils/helpers.js`)**: Added `safeParseJson` and `safeFormatFoods`, plus guards in `formatCurrency` and `calculateBMI` against invalid/zero/null values.
+* **Crash Prevention**: Replaced unsafe `JSON.parse` calls in `HomeScreen.js`, `MealLogItem.js`, `DietPlanScreen.js`, and `AuthContext.js` to prevent runtime crashes on malformed/array data or corrupted storage.
+* **Workout Logging Error Handling (`src/screens/WorkoutScreen.js`)**: Fixed silent failure where failed workout log API calls falsely showed a success alert; added double-submit protection (`saving` state) and pull-to-refresh (`RefreshControl`).
+* **Case-Insensitive Role Normalization (`src/context/AuthContext.js`)**: Normalized role checks to lowercase so uppercase `'TRAINER'` values from DB/API are properly routed to the Trainer Portal; removed unused `savedRole`.
+* **API Client Reliability (`src/api/client.js`)**: Moved `clearTimeout` into `finally` to eliminate timer leaks on network errors; extended default timeout to 30s for `FormData` uploads (AI meal/PDF endpoints) and added optional per-request `timeout`.
+* **Camera & Gallery UX (`src/hooks/useFoodAnalysis.js`)**: Stopped requesting `CAMERA` permission when selecting from gallery; reset `analyzedNutrition` in `resetFlow()`; removed dead axios `err.response` fallback.
+* **Theme Consistency**: Removed hardcoded `#303030` divider in `HomeScreen.js` and `#0A0A12`/`#F0F0F0` header colors in `TabNavigator.js` (`ProfileStack`), replacing them with `theme.*` tokens. Also replaced hardcoded `'VM-2026-00001'` fallback member ID in `HomeScreen.js` with `'Pending'`.
+
 ---
 
 ## 3. 🛠️ Tech Stack & Environment Specifications
@@ -67,7 +82,7 @@ Vyayamai/
 ├── .artifacts/                      # Agent session logs and execution plans
 ├── android/                         # Pure Android Native Project
 │   ├── app/
-│   │   ├── build.gradle             # Application build config (versionCode 2, versionName "2.0.0")
+│   │   ├── build.gradle             # Application build config (versionCode 3, versionName "3.0.0")
 │   │   └── src/main/assets/         # Compiled index.android.bundle JS asset
 │   ├── build.gradle                 # Root project Gradle script (compileSdk 34, buildTools 34.0.0)
 │   ├── local.properties             # SDK & NDK paths (sdk.dir, ndk.dir)
@@ -141,7 +156,7 @@ Vyayamai/
 │           ├── TrainerRegisterScreen.js# Multi-Step Trainer Registration Wizard
 │           ├── TrainerConnectionScreen.js # Unified Trainer Workspace ("My Clients")
 │           └── TrainerDashboardScreen.js
-└── Vyayamai-v1.0.0-release.apk      # Compiled Android Release APK v2.0.0 (57.8 MB)
+└── Vyayamai-v3.0.0-release.apk      # Compiled Android Release APK v3.0.0 (57.8 MB)
 ```
 
 ---
@@ -241,9 +256,25 @@ CREATE TABLE daily_nutrition (
 ## 6. 📦 RELEASE DELIVERABLES SUMMARY
 
 1. **Production Vercel API**: Deployed at `https://gym-saas-src.vercel.app/api`.
-2. **GitHub Source Repository**: Pushed to `Logic-Point-Infotech/Gym-Saas` (`client-module` and `main` branches).
+2. **GitHub Source Repository**: Pushed to `Logic-Point-Infotech/Gym-Saas` (`client-module` branch).
 3. **Verified Release APK**:
-   * File: [**`Vyayamai-v1.0.0-release.apk`**](file:///C:/Users/VICTUS/Desktop/MacroMate/Vyayamai-v1.0.0-release.apk) (57.8 MB)
-   * `versionCode`: **2**
-   * `versionName`: **`2.0.0`**
+   * File: [**`Vyayamai-v3.0.0-release.apk`**](file:///C:/Users/VICTUS/Desktop/MacroMate/Vyayamai-v3.0.0-release.apk) (57.8 MB / 57,780,795 bytes)
+   * `versionCode`: **3**
+   * `versionName`: **`3.0.0`**
    * Copied to: `Downloads`, `Desktop`, and `MacroMate` root folder.
+
+---
+
+## 7. 🔒 Security Notes & Next Steps Roadmap
+
+1. **Rotate & Remove Hardcoded Secrets (High Priority)**:
+   * `macromate-backend/config/db.js` contains a hardcoded `FALLBACK_DATABASE_URL` with live Supabase credentials. Confirm `DATABASE_URL` is set in Vercel environment variables, remove the fallback, and rotate the database password.
+   * `macromate-backend/controllers/authController.js` uses a hardcoded fallback `JWT_SECRET` (`'vyayamai_secret_key_2026'`). Enforce `process.env.JWT_SECRET` in production and rotate the secret.
+2. **Production Android Keystore**:
+   * `android/app/build.gradle` currently signs `release` builds with `debug.keystore`. Generate a dedicated upload keystore and configure signing via environment variables before Play Store distribution.
+3. **Navigation & Dependency Cleanup**:
+   * Consolidate duplicate `Membership` / `Memberships` routes in `src/navigation/AppNavigator.js` and remove unused `axios` dependency once all files use `src/api/client.js`.
+4. **Testing & CI**:
+   * Add Jest unit tests for `src/utils/helpers.js`, `src/api/client.js`, and core auth state transitions; add a lint/test GitHub Actions workflow.
+5. **UX & Theme Polish**:
+   * Audit remaining client and trainer screens for hardcoded colors and add offline retry / empty-state handling.

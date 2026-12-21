@@ -10,7 +10,7 @@ import { getWorkoutHistory } from '../api/workoutApi';
 import { getCurrentMembership } from '../api/membershipApi';
 import CalorieRing from '../components/CalorieRing';
 import MacroCard from '../components/MacroCard';
-import { STORAGE_KEYS } from '../utils/helpers';
+import { STORAGE_KEYS, safeParseJson, safeFormatFoods } from '../utils/helpers';
 import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
 
 const TIPS = [
@@ -36,7 +36,8 @@ const HomeScreen = ({ navigation }) => {
 
   const loadInitialUser = async () => {
     const storedUser = await AsyncStorage.getItem(STORAGE_KEYS.USER);
-    if (storedUser) setUser(JSON.parse(storedUser));
+    const parsed = storedUser ? safeParseJson(storedUser, null) : null;
+    if (parsed) setUser(parsed);
   };
 
   const fetchData = async () => {
@@ -79,7 +80,7 @@ const HomeScreen = ({ navigation }) => {
   const consumedKcal = data.nutrition?.total_calories || 0;
   const targetKcal = data.profile?.daily_calorie_target || 2200;
   const progress = Math.min(consumedKcal / targetKcal, 1);
-  const memberId = data.profile?.member_id || user?.member_id || 'VM-2026-00001';
+  const memberId = data.profile?.member_id || user?.member_id || 'Pending';
   const isRecruited = !!(data.profile?.gym_id || user?.gym_id);
 
   const accountState = getClientAccountState(user, data.membership, data.profile);
@@ -180,7 +181,7 @@ const HomeScreen = ({ navigation }) => {
             </View>
           </View>
 
-          <View style={styles.membershipMeta}>
+          <View style={[styles.membershipMeta, { borderTopColor: theme.border }]}>
             <Text style={[styles.metaText, { color: theme.textSecondary }]}>
               Coach: <Text style={{ color: theme.primary, fontWeight: 'bold' }}>{getCoachStatusLabel()}</Text>
             </Text>
@@ -249,7 +250,7 @@ const HomeScreen = ({ navigation }) => {
               <Icon name="food" size={20} color={theme.primary} />
             </View>
             <View style={{ flex: 1, marginLeft: 12 }}>
-              <Text style={[styles.actTitle, { color: theme.heading }]}>{JSON.parse(meal.detected_foods || '[]').join(', ') || 'Meal Log'}</Text>
+              <Text style={[styles.actTitle, { color: theme.heading }]}>{safeFormatFoods(meal.detected_foods)}</Text>
               <Text style={[styles.actSub, { color: theme.textSecondary }]}>{meal.meal_type}</Text>
             </View>
             <Text style={[styles.actValue, { color: theme.primary }]}>+{meal.total_calories} kcal</Text>
@@ -310,7 +311,7 @@ const styles = StyleSheet.create({
   membershipTier: { fontSize: 16, fontWeight: 'bold' },
   statusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, borderWidth: 1 },
   statusText: { fontSize: 10, fontWeight: 'bold' },
-  membershipMeta: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#303030' },
+  membershipMeta: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, paddingTop: 10, borderTopWidth: 1 },
   metaText: { fontSize: 12 },
   actionPromptBtn: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 12, paddingVertical: 10, borderRadius: 10, borderWidth: 1 },
   actionPromptText: { fontSize: 13, fontWeight: 'bold' },

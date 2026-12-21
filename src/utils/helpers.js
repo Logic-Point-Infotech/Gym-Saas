@@ -6,13 +6,46 @@ export const STORAGE_KEYS = {
   USER: 'macromate_user',
 };
 
+export const safeParseJson = (value, fallback = null) => {
+  if (typeof value !== 'string') return value ?? fallback;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return fallback;
+  }
+};
+
+export const safeFormatFoods = (detectedFoods, fallback = 'Meal Log') => {
+  if (Array.isArray(detectedFoods)) {
+    const names = detectedFoods
+      .map((item) => (typeof item === 'string' ? item : item?.name || item?.food || ''))
+      .filter(Boolean);
+    return names.length > 0 ? names.join(', ') : fallback;
+  }
+  if (typeof detectedFoods === 'string') {
+    const parsed = safeParseJson(detectedFoods, null);
+    if (Array.isArray(parsed)) {
+      return safeFormatFoods(parsed, fallback);
+    }
+    return detectedFoods.trim() || fallback;
+  }
+  return fallback;
+};
+
 export const formatCurrency = (amount) => {
-  return `₹${amount.toLocaleString('en-IN')}`;
+  const num = Number(amount);
+  if (!Number.isFinite(num)) return '₹0';
+  return `₹${num.toLocaleString('en-IN')}`;
 };
 
 export const calculateBMI = (weight, heightCm) => {
-  const heightM = heightCm / 100;
-  return (weight / (heightM * heightM)).toFixed(1);
+  const w = Number(weight);
+  const h = Number(heightCm);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+    return '0.0';
+  }
+  const heightM = h / 100;
+  return (w / (heightM * heightM)).toFixed(1);
 };
 
 export const getTimeAgo = (dateString) => {

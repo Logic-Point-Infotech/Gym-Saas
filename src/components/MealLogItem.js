@@ -2,6 +2,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, Image } from 'react-native';
 import theme, { FONTS, SIZES } from '../constants/theme';
+import { safeFormatFoods } from '../utils/helpers';
 
 const MealLogItem = ({ meal }) => {
   return (
@@ -18,7 +19,7 @@ const MealLogItem = ({ meal }) => {
           </Text>
         </View>
         <Text style={[styles.foods, { color: theme.heading }]} numberOfLines={1}>
-          {JSON.parse(meal.detected_foods).join(', ')}
+          {safeFormatFoods(meal.detected_foods)}
         </Text>
         <View style={styles.macroRow}>
           <Text style={[styles.macro, { color: theme.textSecondary }]}>P: {meal.total_protein}g  </Text>

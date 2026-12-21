@@ -1,6 +1,6 @@
 // src/screens/WorkoutScreen.js
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, RefreshControl } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
 import { getWorkoutPlan, logWorkout, getWorkoutHistory } from '../api/workoutApi';
@@ -93,6 +93,8 @@ const WorkoutScreen = ({ navigation }) => {
   const [profile, setProfile] = useState(null);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [expandedDay, setExpandedDay] = useState(0);
   const [activeTab, setActiveTab] = useState('trainer'); // 'trainer' or 'suggested'
   const [doneExercises, setDoneExercises] = useState({}); // { dayId_exId: true }
@@ -121,10 +123,16 @@ const WorkoutScreen = ({ navigation }) => {
       console.warn('[WorkoutScreen Error]', err.message);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
   useEffect(() => { fetchData(); }, []);
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchData();
+  }, []);
 
   const accountState = getClientAccountState(profile, membership, profile);
   const isInactive = accountState === CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE;
@@ -135,16 +143,17 @@ const WorkoutScreen = ({ navigation }) => {
   };
 
   const handleComplete = async (day) => {
+    if (saving) return;
     const setLogs = (day.exercises || []).map(ex => ({
       exercise_id: ex.exercise_id || ex.id,
       set_number: 1,
-      reps_done: parseInt(ex.reps) || 10,
+      reps_done: parseInt(ex.reps, 10) || 10,
       weight_kg: 0,
       is_completed: !!doneExercises[`${day.id}_${ex.id}`]
     }));
 
     try {
-      setLoading(true);
+      setSaving(true);
       await logWorkout({
         plan_id: plan?.id || 'suggested_split',
         day_id: day.id,
@@ -156,8 +165,10 @@ const WorkoutScreen = ({ navigation }) => {
       Alert.alert('Workout Logged ✨', `${day.day_name} session recorded in your history.`);
       fetchData();
     } catch (err) {
-      Alert.alert('Session Logged', `${day.day_name} session saved.`);
-      setLoading(false);
+      console.error('[Workout Complete Error]', err.message);
+      Alert.alert('Save Failed', err.message || 'Unable to log your workout session. Please try again.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -187,7 +198,10 @@ const WorkoutScreen = ({ navigation }) => {
     : SUGGESTED_DAY_WORKOUTS;
 
   return (
-    <ScrollView style={[styles.container, { backgroundColor: theme.background }]}>
+    <ScrollView
+      style={[styles.container, { backgroundColor: theme.background }]}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
+    >
       <View style={styles.header}>
         <Text style={[styles.title, { color: theme.heading }]}>Training Plan</Text>
         <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
@@ -287,10 +301,13 @@ const WorkoutScreen = ({ navigation }) => {
                   />
                 ))}
                 <TouchableOpacity
-                  style={[styles.completeBtn, { backgroundColor: theme.primary }]}
+                  style={[styles.completeBtn, { backgroundColor: theme.primary, opacity: saving ? 0.6 : 1 }]}
                   onPress={() => handleComplete(day)}
+                  disabled={saving}
                 >
-                  <Text style={[styles.completeText, { color: theme.onPrimary }]}>Complete {day.day_name}</Text>
+                  <Text style={[styles.completeText, { color: theme.onPrimary }]}>
+                    {saving ? 'Saving...' : `Complete ${day.day_name}`}
+                  </Text>
                 </TouchableOpacity>
               </View>
             )}

@@ -39,14 +39,16 @@ const useFoodAnalysis = (onSuccess) => {
   };
 
   const handleCapture = async (useLibrary = false) => {
-    const hasPermission = await requestCameraPermission();
-    if (!hasPermission && !useLibrary) {
-      Alert.alert(
-        'Camera Permission Required',
-        'Camera permission is needed to scan meals. Please enable it in Android Settings.',
-        [{ text: 'OK' }]
-      );
-      return;
+    if (!useLibrary) {
+      const hasPermission = await requestCameraPermission();
+      if (!hasPermission) {
+        Alert.alert(
+          'Camera Permission Required',
+          'Camera permission is needed to scan meals. Please enable it in Android Settings.',
+          [{ text: 'OK' }]
+        );
+        return;
+      }
     }
 
     const options = {
@@ -108,7 +110,7 @@ const useFoodAnalysis = (onSuccess) => {
     } catch (err) {
       console.error('[AI Image Analysis Error]', err);
       setIsAnalysing(false);
-      const errorMsg = err.response?.data?.message || err.message || 'Backend API not working. Unable to connect to AI food detection service.';
+      const errorMsg = err.message || 'Backend API not working. Unable to connect to AI food detection service.';
       Alert.alert('Backend API Error', errorMsg, [{ text: 'OK', onPress: resetFlow }]);
       setCameraStep('preview');
     }
@@ -126,6 +128,7 @@ const useFoodAnalysis = (onSuccess) => {
     setCameraStep('capture');
     setCapturedImageUri(null);
     setDetectedItems([]);
+    setAnalyzedNutrition({ calories: 0, protein: 0, carbs: 0, fats: 0 });
     setIsAnalysing(false);
   };
 

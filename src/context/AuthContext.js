@@ -1,7 +1,7 @@
 // src/context/AuthContext.js
 import React, { createContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { STORAGE_KEYS } from '../utils/helpers';
+import { STORAGE_KEYS, safeParseJson } from '../utils/helpers';
 import { setOnUnauthorized } from '../api/client';
 import { getMe } from '../api/authApi';
 
@@ -33,7 +33,6 @@ export const AuthProvider = ({ children }) => {
     try {
       const token = await AsyncStorage.getItem(STORAGE_KEYS.TOKEN);
       const userData = await AsyncStorage.getItem(STORAGE_KEYS.USER);
-      const savedRole = await AsyncStorage.getItem('macromate_active_role');
 
       if (token) {
         try {
@@ -42,7 +41,7 @@ export const AuthProvider = ({ children }) => {
             const verifiedUser = res.user;
             setUserToken(token);
             setUser(verifiedUser);
-            const userRole = verifiedUser.role === 'trainer' ? 'trainer' : 'client';
+            const userRole = (verifiedUser.role || '').toLowerCase() === 'trainer' ? 'trainer' : 'client';
             setActiveRole(userRole);
             setAuthState(userRole === 'trainer' ? AUTH_STATES.TRAINER_AUTHENTICATED : AUTH_STATES.CLIENT_AUTHENTICATED);
             await AsyncStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(verifiedUser));
@@ -55,13 +54,15 @@ export const AuthProvider = ({ children }) => {
 
         // If local user exists and token still valid
         if (userData) {
-          const parsedUser = JSON.parse(userData);
-          setUserToken(token);
-          setUser(parsedUser);
-          const userRole = parsedUser.role === 'trainer' ? 'trainer' : 'client';
-          setActiveRole(userRole);
-          setAuthState(userRole === 'trainer' ? AUTH_STATES.TRAINER_AUTHENTICATED : AUTH_STATES.CLIENT_AUTHENTICATED);
-          return;
+          const parsedUser = safeParseJson(userData, null);
+          if (parsedUser) {
+            setUserToken(token);
+            setUser(parsedUser);
+            const userRole = (parsedUser.role || '').toLowerCase() === 'trainer' ? 'trainer' : 'client';
+            setActiveRole(userRole);
+            setAuthState(userRole === 'trainer' ? AUTH_STATES.TRAINER_AUTHENTICATED : AUTH_STATES.CLIENT_AUTHENTICATED);
+            return;
+          }
         }
       }
 
@@ -82,7 +83,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const selectRole = async (role) => {
-    if (!role || (user && user.role !== role)) {
+    if (!role || (user && (user.role || '').toLowerCase() !== role.toLowerCase())) {
       setUserToken(null);
       setUser(null);
       setAuthState(AUTH_STATES.UNAUTHENTICATED);
@@ -99,7 +100,7 @@ export const AuthProvider = ({ children }) => {
   const login = async (token, userData) => {
     setUserToken(token);
     setUser(userData);
-    const role = userData?.role === 'trainer' ? 'trainer' : 'client';
+    const role = (userData?.role || '').toLowerCase() === 'trainer' ? 'trainer' : 'client';
     setActiveRole(role);
     setAuthState(role === 'trainer' ? AUTH_STATES.TRAINER_AUTHENTICATED : AUTH_STATES.CLIENT_AUTHENTICATED);
 

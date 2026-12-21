@@ -10,6 +10,7 @@ import { SIZES } from '../constants/theme';
 import { AuthContext } from '../context/AuthContext';
 import MembershipActivationCard from '../components/MembershipActivationCard';
 import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
+import { safeParseJson } from '../utils/helpers';
 
 const DietPlanScreen = ({ navigation }) => {
   const { theme } = useTheme();
@@ -39,9 +40,12 @@ const DietPlanScreen = ({ navigation }) => {
       const planObj = res?.data || res;
       if (planObj && typeof planObj === 'object') {
         const scheduleList = planObj.meals || planObj.meal_schedule || planObj.meals_json || [];
+        const parsedMeals = Array.isArray(scheduleList)
+          ? scheduleList
+          : (typeof scheduleList === 'string' ? safeParseJson(scheduleList, []) : []);
         setDietPlan({
           ...planObj,
-          meals: Array.isArray(scheduleList) ? scheduleList : (typeof scheduleList === 'string' ? JSON.parse(scheduleList) : [])
+          meals: Array.isArray(parsedMeals) ? parsedMeals : []
         });
       }
 

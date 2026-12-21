@@ -10,7 +10,7 @@ export const setOnUnauthorized = (cb) => {
   onUnauthorizedCallback = cb;
 };
 
-async function apiRequest(endpoint, method = 'GET', data = null, customHeaders = {}) {
+async function apiRequest(endpoint, method = 'GET', data = null, customHeaders = {}, customTimeout = null) {
   const token = await AsyncStorage.getItem(STORAGE_KEYS.TOKEN);
   const headers = {
     'Content-Type': 'application/json',
@@ -39,13 +39,14 @@ async function apiRequest(endpoint, method = 'GET', data = null, customHeaders =
     delete headers['Content-Type'];
   }
 
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 12000);
-    config.signal = controller.signal;
+  const isFormData = data instanceof FormData;
+  const timeoutMs = customTimeout || (isFormData ? 30000 : 12000);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  config.signal = controller.signal;
 
+  try {
     const response = await fetch(url, config);
-    clearTimeout(timeoutId);
 
     console.log(`[API Response] ${response.status} ${url}`);
 
@@ -72,15 +73,17 @@ async function apiRequest(endpoint, method = 'GET', data = null, customHeaders =
       throw new Error('Connection timed out. Please check your internet connection and try again.');
     }
     throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
 const client = {
-  get: (url, config = {}) => apiRequest(url, 'GET', null, config?.headers),
-  post: (url, data, config = {}) => apiRequest(url, 'POST', data, config?.headers),
-  put: (url, data, config = {}) => apiRequest(url, 'PUT', data, config?.headers),
-  delete: (url, config = {}) => apiRequest(url, 'DELETE', null, config?.headers),
-  request: (options) => apiRequest(options.url, options.method, options.data, options.headers),
+  get: (url, config = {}) => apiRequest(url, 'GET', null, config?.headers, config?.timeout),
+  post: (url, data, config = {}) => apiRequest(url, 'POST', data, config?.headers, config?.timeout),
+  put: (url, data, config = {}) => apiRequest(url, 'PUT', data, config?.headers, config?.timeout),
+  delete: (url, config = {}) => apiRequest(url, 'DELETE', null, config?.headers, config?.timeout),
+  request: (options) => apiRequest(options.url, options.method, options.data, options.headers, options.timeout),
 };
 
 export default client;

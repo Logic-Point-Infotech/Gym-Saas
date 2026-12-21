@@ -15,20 +15,23 @@ import { useTheme } from '../constants/ThemeContext';
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
-const ProfileStack = () => (
-  <Stack.Navigator>
-    <Stack.Screen name="ProfileMain" component={ProfileScreen} options={{ headerShown: false }} />
-    <Stack.Screen
-      name="MemberHistory"
-      component={MemberHistoryScreen}
-      options={{
-        title: 'Member History',
-        headerStyle: { backgroundColor: '#0A0A12' },
-        headerTintColor: '#F0F0F0',
-      }}
-    />
-  </Stack.Navigator>
-);
+const ProfileStack = () => {
+  const { theme } = useTheme();
+  return (
+    <Stack.Navigator>
+      <Stack.Screen name="ProfileMain" component={ProfileScreen} options={{ headerShown: false }} />
+      <Stack.Screen
+        name="MemberHistory"
+        component={MemberHistoryScreen}
+        options={{
+          title: 'Member History',
+          headerStyle: { backgroundColor: theme.surface },
+          headerTintColor: theme.heading,
+        }}
+      />
+    </Stack.Navigator>
+  );
+};
 
 const TabNavigator = () => {
   const { theme } = useTheme();
