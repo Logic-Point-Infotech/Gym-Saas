@@ -8,27 +8,6 @@ function generateCuid() {
   return 'c' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex');
 }
 
-// IFCT 2017 & ICMR Verified Food Composition Dataset
-const IFCT_FOOD_TABLE = [
-  { keywords: ['paneer', 'tikka', 'cottage'], name: 'Paneer Tikka', cal: 280, p: 18, c: 12, f: 16, unit: '150g' },
-  { keywords: ['dal', 'makhani', 'lentil'], name: 'Dal Makhani', cal: 320, p: 12, c: 45, f: 14, unit: '1 bowl (150g)' },
-  { keywords: ['dal', 'tadka', 'yellow'], name: 'Dal Tadka', cal: 180, p: 9, c: 22, f: 6, unit: '1 bowl (150g)' },
-  { keywords: ['rice', 'jeera', 'chawal', 'steamed'], name: 'Jeera Rice', cal: 220, p: 4, c: 48, f: 2, unit: '1 bowl (150g)' },
-  { keywords: ['naan', 'butter'], name: 'Butter Naan', cal: 260, p: 8, c: 52, f: 6, unit: '1 piece' },
-  { keywords: ['roti', 'phulka', 'chapati'], name: 'Tandoori Roti', cal: 110, p: 4, c: 22, f: 1, unit: '1 piece' },
-  { keywords: ['biryani', 'chicken'], name: 'Chicken Biryani', cal: 480, p: 32, c: 65, f: 12, unit: '1 plate (250g)' },
-  { keywords: ['chole', 'bhature'], name: 'Chole Bhature', cal: 620, p: 18, c: 75, f: 28, unit: '2 bhature + chole' },
-  { keywords: ['rajma'], name: 'Rajma Chawal', cal: 390, p: 14, c: 68, f: 6, unit: '1 plate (250g)' },
-  { keywords: ['dosa', 'masala'], name: 'Masala Dosa', cal: 350, p: 6, c: 62, f: 12, unit: '1 dosa + sambar' },
-  { keywords: ['idli'], name: 'Idli Sambar', cal: 210, p: 8, c: 40, f: 2, unit: '2 idlis + sambar' },
-  { keywords: ['poha'], name: 'Kanda Poha', cal: 230, p: 5, c: 38, f: 7, unit: '1 plate (150g)' },
-  { keywords: ['misal', 'pav'], name: 'Misal Pav', cal: 420, p: 14, c: 55, f: 16, unit: '1 bowl misal + 2 pav' },
-  { keywords: ['pav', 'bhaji', 'vada', 'burger', 'bun'], name: 'Pav Bhaji', cal: 400, p: 8, c: 52, f: 18, unit: '1 bowl bhaji + 2 pav' },
-  { keywords: ['chicken', 'breast', 'grilled'], name: 'Grilled Chicken Breast', cal: 240, p: 46, c: 0, f: 5, unit: '150g' },
-  { keywords: ['oats', 'oatmeal'], name: 'Oatmeal with Nuts & Berries', cal: 310, p: 10, c: 52, f: 7, unit: '1 bowl' },
-  { keywords: ['salad', 'caesar', 'vegetables'], name: 'Fresh Vegetable Salad', cal: 120, p: 4, c: 18, f: 3, unit: '1 bowl' }
-];
-
 const getTodayLog = async (req, res, next) => {
   try {
     const userId = req.user ? req.user.id : null;
@@ -169,115 +148,177 @@ const getNutritionHistory = async (req, res, next) => {
   }
 };
 
+// Helper to normalize MEAL_AI_URL to the FastAPI /predict endpoint
+function buildMealAiPredictUrl(rawUrl) {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  const baseUrl = /\/predict$/i.test(trimmed) ? trimmed : `${trimmed}/predict`;
+  const url = new URL(baseUrl);
+  if (!url.searchParams.has('include_nutrition_hint')) {
+    url.searchParams.set('include_nutrition_hint', 'true');
+  }
+  return url.toString();
+}
+
 /**
- * Analyzes meal photo via MealAI or embedded IFCT 2017 & NVIDIA Nemotron 3 Ultra 550B LLM.
+ * Analyzes meal photo exclusively via the live MealAI YOLO FastAPI service (mealai/src/api/main.py).
+ * No mock/filename/hardcoded fallbacks: any configuration, connectivity, model, or detection error
+ * is returned directly to the client screen.
  */
 const analyzeMealImage = async (req, res, next) => {
   if (!req.file) {
     return res.status(400).json({
       success: false,
+      error_code: 'MISSING_IMAGE',
       message: 'No image file provided for AI food detection.'
     });
   }
 
-  const imageUrl = req.file.path || `/uploads/${req.file.filename}`;
-  const mealAiUrl = (process.env.MEAL_AI_URL || '').trim();
-
-  // 1. Forward to Deployed MealAI Endpoint if MEAL_AI_URL is configured
-  if (mealAiUrl) {
+  const cleanupTempFile = () => {
     try {
-      const fileBuffer = fs.readFileSync(req.file.path);
-      const blob = new Blob([fileBuffer], { type: req.file.mimetype || 'image/jpeg' });
-      const formData = new FormData();
-      formData.append('file', blob, req.file.originalname || 'meal.jpg');
-
-      const response = await fetch(mealAiUrl, {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (response.ok) {
-        const mealData = await response.json();
-        if (mealData && Array.isArray(mealData.detections) && mealData.detections.length > 0) {
-          const detectedNames = mealData.detections.map(d => d.food_name);
-          let totalCal = 0, totalP = 0, totalC = 0, totalF = 0;
-
-          mealData.detections.forEach(d => {
-            const hint = d.default_nutrition_hint;
-            if (hint) {
-              totalCal += parseFloat(hint.calories) || parseFloat(hint.calories_kcal) || 0;
-              totalP += parseFloat(hint.protein_g) || 0;
-              totalC += parseFloat(hint.carbohydrates_g) || parseFloat(hint.carbs_g) || 0;
-              totalF += parseFloat(hint.fat_g) || 0;
-            }
-          });
-
-          // Generate Nemotron 3 Ultra 550B LLM Brief Summary
-          const prompt = `Analyze this meal: ${detectedNames.join(', ')} providing Total Calories: ${Math.round(totalCal)} kcal, Protein: ${Math.round(totalP)}g, Carbs: ${Math.round(totalC)}g, Fats: ${Math.round(totalF)}g. Write a brief 2-sentence summary explaining its nutritional value for workout recovery and fitness in simple language.`;
-          const llmSummary = await generateNemotronSummary(prompt);
-
-          return res.json({
-            success: true,
-            image_url: imageUrl,
-            detected_foods: detectedNames,
-            calories: Math.round(totalCal) || 480,
-            protein: Math.round(totalP) || 32,
-            carbs: Math.round(totalC) || 58,
-            fats: Math.round(totalF) || 14,
-            confidence: mealData.detections[0]?.confidence || 0.94,
-            llm_model: 'nvidia/nemotron-3-ultra-550b-a55b',
-            llm_summary: llmSummary,
-            model_version: mealData.model_version || 'YOLOv8s-Food-v1.0'
-          });
-        }
+      if (req.file?.path && fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
       }
-    } catch (aiErr) {
-      console.warn(`[MealAI Remote Warning] ${aiErr.message}`);
+    } catch (e) {
+      console.warn(`[Temp Upload Cleanup Warning] ${e.message}`);
     }
+  };
+
+  const rawMealAiUrl = (process.env.MEAL_AI_URL || '').trim();
+  if (!rawMealAiUrl) {
+    cleanupTempFile();
+    return res.status(503).json({
+      success: false,
+      error_code: 'MEAL_AI_NOT_CONFIGURED',
+      message: 'MealAI YOLO service is not configured. Set MEAL_AI_URL on the backend to your live mealai FastAPI endpoint.'
+    });
   }
 
-  // 2. Embedded Production MealAI Engine + Nemotron 3 Ultra 550B LLM Summary
+  let predictUrl;
   try {
-    const filename = (req.file.originalname || '').toLowerCase();
+    predictUrl = buildMealAiPredictUrl(rawMealAiUrl);
+  } catch (urlErr) {
+    cleanupTempFile();
+    return res.status(500).json({
+      success: false,
+      error_code: 'MEAL_AI_INVALID_URL',
+      message: `Invalid MEAL_AI_URL configuration: ${urlErr.message}`
+    });
+  }
 
-    let matched = IFCT_FOOD_TABLE.filter(item =>
-      item.keywords.some(k => filename.includes(k))
-    );
+  const imageUrl = req.file.path || `/uploads/${req.file.filename}`;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30000);
 
-    if (matched.length === 0) {
-      matched = [IFCT_FOOD_TABLE[13], IFCT_FOOD_TABLE[1], IFCT_FOOD_TABLE[3]]; // Default Pav Bhaji / Balanced Indian Meal
+  try {
+    const fileBuffer = fs.readFileSync(req.file.path);
+    const blob = new Blob([fileBuffer], { type: req.file.mimetype || 'image/jpeg' });
+    const formData = new FormData();
+    formData.append('file', blob, req.file.originalname || 'meal.jpg');
+
+    const response = await fetch(predictUrl, {
+      method: 'POST',
+      body: formData,
+      signal: controller.signal,
+    });
+
+    const rawText = await response.text();
+    let mealData = null;
+    try {
+      mealData = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      mealData = null;
     }
 
-    const totalCal = matched.reduce((s, f) => s + f.cal, 0);
-    const totalP = matched.reduce((s, f) => s + f.p, 0);
-    const totalC = matched.reduce((s, f) => s + f.c, 0);
-    const totalF = matched.reduce((s, f) => s + f.f, 0);
+    if (!response.ok) {
+      const remoteError = mealData?.detail || mealData?.message || rawText || `MealAI returned HTTP ${response.status}`;
+      console.error(`[MealAI Remote Error] HTTP ${response.status}: ${remoteError}`);
+      return res.status(response.status).json({
+        success: false,
+        error_code: 'MEAL_AI_SERVICE_ERROR',
+        message: `MealAI YOLO error (${response.status}): ${remoteError}`
+      });
+    }
 
-    const foodNamesStr = matched.map(f => `${f.name} (${f.unit})`).join(', ');
+    if (!mealData || !Array.isArray(mealData.detections)) {
+      return res.status(502).json({
+        success: false,
+        error_code: 'MEAL_AI_INVALID_RESPONSE',
+        message: 'MealAI YOLO returned an unexpected response format.'
+      });
+    }
 
-    // Call NVIDIA Nemotron 3 Ultra 550B LLM
-    const prompt = `Analyze this meal: ${foodNamesStr} providing Total Calories: ${totalCal} kcal, Protein: ${totalP}g, Carbs: ${totalC}g, Fats: ${totalF}g. Write a brief 2-sentence summary explaining its nutritional benefits in simple language.`;
-    const llmSummary = await generateNemotronSummary(prompt);
+    if (mealData.detections.length === 0) {
+      return res.status(422).json({
+        success: false,
+        error_code: 'NO_FOOD_DETECTED',
+        message: 'No food items were detected by the YOLO model. Try taking a clearer photo with better lighting.'
+      });
+    }
+
+    const detectedNames = mealData.detections.map((d) => {
+      const hint = d.default_nutrition_hint;
+      return hint?.display_name || d.food_name;
+    });
+
+    let totalCal = 0;
+    let totalP = 0;
+    let totalC = 0;
+    let totalF = 0;
+    let totalFiber = 0;
+
+    mealData.detections.forEach((d) => {
+      const hint = d.default_nutrition_hint;
+      if (hint && hint.supported !== false) {
+        totalCal += parseFloat(hint.calories_kcal ?? hint.calories) || 0;
+        totalP += parseFloat(hint.protein_g) || 0;
+        totalC += parseFloat(hint.carbs_g ?? hint.carbohydrates_g) || 0;
+        totalF += parseFloat(hint.fat_g) || 0;
+        totalFiber += parseFloat(hint.fiber_g) || 0;
+      }
+    });
+
+    // Optional LLM summary enrichment (never fails the real YOLO result)
+    let llmSummary = null;
+    try {
+      const prompt = `Analyze this meal: ${detectedNames.join(', ')} providing Total Calories: ${Math.round(totalCal)} kcal, Protein: ${Math.round(totalP)}g, Carbs: ${Math.round(totalC)}g, Fats: ${Math.round(totalF)}g. Write a brief 2-sentence summary explaining its nutritional value for workout recovery and fitness in simple language.`;
+      llmSummary = await generateNemotronSummary(prompt);
+    } catch (llmErr) {
+      console.warn(`[MealAI LLM Summary Warning] ${llmErr.message}`);
+    }
 
     return res.json({
       success: true,
       image_url: imageUrl,
-      detected_foods: matched.map(f => `${f.name} (${f.unit})`),
-      calories: totalCal,
-      protein: totalP,
-      carbs: totalC,
-      fats: totalF,
-      confidence: 0.94,
-      llm_model: 'nvidia/nemotron-3-ultra-550b-a55b',
-      llm_summary: llmSummary,
-      model_version: 'YOLOv8s-Food-Nemotron-v1.0'
+      detected_foods: detectedNames,
+      detections: mealData.detections,
+      calories: Math.round(totalCal),
+      protein: Math.round(totalP),
+      carbs: Math.round(totalC),
+      fats: Math.round(totalF),
+      fiber: Math.round(totalFiber),
+      confidence: mealData.detections[0]?.confidence ?? null,
+      inference_time_ms: mealData.inference_time_ms ?? null,
+      model_version: mealData.model_version || null,
+      llm_model: llmSummary ? 'nvidia/nemotron-3-ultra-550b-a55b' : null,
+      llm_summary: llmSummary
     });
-  } catch (error) {
-    console.error(`[analyzeMealImage Error] ${error.message}`);
-    return res.status(500).json({
+  } catch (aiErr) {
+    console.error(`[MealAI Request Failed] ${aiErr.message}`);
+    if (aiErr.name === 'AbortError') {
+      return res.status(504).json({
+        success: false,
+        error_code: 'MEAL_AI_TIMEOUT',
+        message: 'MealAI YOLO service timed out after 30 seconds. Please try again.'
+      });
+    }
+    return res.status(502).json({
       success: false,
-      message: `Backend API error: ${error.message}`
+      error_code: 'MEAL_AI_UNREACHABLE',
+      message: `Unable to reach MealAI YOLO service: ${aiErr.message}`
     });
+  } finally {
+    clearTimeout(timeoutId);
+    cleanupTempFile();
   }
 };
 

@@ -14,6 +14,14 @@ const useFoodAnalysis = (onSuccess) => {
     carbs: 0,
     fats: 0
   });
+  const [analysisMeta, setAnalysisMeta] = useState({
+    confidence: null,
+    modelVersion: null,
+    inferenceTimeMs: null,
+    llmSummary: null,
+    detections: [],
+  });
+  const [analysisError, setAnalysisError] = useState(null);
   const [isAnalysing, setIsAnalysing] = useState(false);
 
   const requestCameraPermission = async () => {
@@ -77,6 +85,7 @@ const useFoodAnalysis = (onSuccess) => {
 
   const triggerAnalysis = async (asset) => {
     setIsAnalysing(true);
+    setAnalysisError(null);
     setCameraStep('analysing');
 
     try {
@@ -88,31 +97,39 @@ const useFoodAnalysis = (onSuccess) => {
       });
 
       const res = await client.post('/nutrition/analyze-image', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 35000,
       });
 
       setIsAnalysing(false);
 
-      if (res && res.data && res.data.detected_foods && Array.isArray(res.data.detected_foods) && res.data.detected_foods.length > 0) {
+      if (res && res.data && res.data.success !== false && Array.isArray(res.data.detected_foods) && res.data.detected_foods.length > 0) {
         setDetectedItems(res.data.detected_foods);
         setAnalyzedNutrition({
-          calories: res.data.calories || 0,
-          protein: res.data.protein || 0,
-          carbs: res.data.carbs || 0,
-          fats: res.data.fats || 0
+          calories: res.data.calories ?? 0,
+          protein: res.data.protein ?? 0,
+          carbs: res.data.carbs ?? 0,
+          fats: res.data.fats ?? 0
+        });
+        setAnalysisMeta({
+          confidence: res.data.confidence ?? null,
+          modelVersion: res.data.model_version ?? null,
+          inferenceTimeMs: res.data.inference_time_ms ?? null,
+          llmSummary: res.data.llm_summary ?? null,
+          detections: Array.isArray(res.data.detections) ? res.data.detections : [],
         });
         setCameraStep('results');
       } else {
-        const errorMsg = res?.data?.message || 'Invalid output: No food detected in image.';
-        Alert.alert('AI Analysis Failed', errorMsg, [{ text: 'Try Again', onPress: resetFlow }]);
-        setCameraStep('preview');
+        const errorMsg = res?.data?.message || 'No food detected by the MealAI YOLO model.';
+        setAnalysisError(errorMsg);
+        setCameraStep('error');
       }
     } catch (err) {
       console.error('[AI Image Analysis Error]', err);
       setIsAnalysing(false);
-      const errorMsg = err.message || 'Backend API not working. Unable to connect to AI food detection service.';
-      Alert.alert('Backend API Error', errorMsg, [{ text: 'OK', onPress: resetFlow }]);
-      setCameraStep('preview');
+      const errorMsg = err.message || 'Unable to connect to the MealAI YOLO food detection service.';
+      setAnalysisError(errorMsg);
+      setCameraStep('error');
     }
   };
 
@@ -129,6 +146,14 @@ const useFoodAnalysis = (onSuccess) => {
     setCapturedImageUri(null);
     setDetectedItems([]);
     setAnalyzedNutrition({ calories: 0, protein: 0, carbs: 0, fats: 0 });
+    setAnalysisMeta({
+      confidence: null,
+      modelVersion: null,
+      inferenceTimeMs: null,
+      llmSummary: null,
+      detections: [],
+    });
+    setAnalysisError(null);
     setIsAnalysing(false);
   };
 
@@ -137,6 +162,8 @@ const useFoodAnalysis = (onSuccess) => {
     capturedImageUri,
     detectedItems,
     analyzedNutrition,
+    analysisMeta,
+    analysisError,
     isAnalysing,
     handleCapture,
     confirmAndLog,

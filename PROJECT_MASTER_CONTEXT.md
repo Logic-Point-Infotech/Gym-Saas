@@ -54,6 +54,12 @@
 * **Camera & Gallery UX (`src/hooks/useFoodAnalysis.js`)**: Stopped requesting `CAMERA` permission when selecting from gallery; reset `analyzedNutrition` in `resetFlow()`; removed dead axios `err.response` fallback.
 * **Theme Consistency**: Removed hardcoded `#303030` divider in `HomeScreen.js` and `#0A0A12`/`#F0F0F0` header colors in `TabNavigator.js` (`ProfileStack`), replacing them with `theme.*` tokens. Also replaced hardcoded `'VM-2026-00001'` fallback member ID in `HomeScreen.js` with `'Pending'`.
 
+### Phase 7: v3.1.0 Live MealAI YOLO Integration (Zero Fallbacks)
+* **Backend (`macromate-backend/controllers/nutritionController.js`)**: Removed the embedded `IFCT_FOOD_TABLE` filename-matching fallback, hardcoded Pav Bhaji default, and fake `480/32/58/14` macro defaults. `analyzeMealImage` now calls `MEAL_AI_URL` (`POST /predict?include_nutrition_hint=true`) pointing to the standalone FastAPI service in `mealai/src/api/main.py` (YOLO11s v5 weights at `mealai/models/checkpoints/best.pt`). All errors (`MEAL_AI_NOT_CONFIGURED`, `MEAL_AI_INVALID_URL`, `MEAL_AI_SERVICE_ERROR`, `MEAL_AI_INVALID_RESPONSE`, `NO_FOOD_DETECTED`, `MEAL_AI_TIMEOUT`, `MEAL_AI_UNREACHABLE`) are forwarded directly to the client with matching HTTP status codes.
+* **Nutrition Hint Alignment**: Fixed macro summation to use MealAI's exact response schema (`calories_kcal`, `protein_g`, `carbs_g`, `fat_g`, `fiber_g`, `display_name`).
+* **Temp Upload Cleanup**: Added guaranteed cleanup of temporary uploaded files in `/tmp/uploads/`.
+* **Client Camera UI (`src/hooks/useFoodAnalysis.js`, `src/screens/NutritionScreen.js`)**: Added `cameraStep === 'error'` inline error card showing the exact backend/YOLO error message with **Try Again** and **Gallery** actions. Results card now shows real `modelVersion`, top confidence %, inference time (ms), and optional Nemotron `llmSummary`.
+
 ---
 
 ## 3. 🛠️ Tech Stack & Environment Specifications
@@ -82,7 +88,7 @@ Vyayamai/
 ├── .artifacts/                      # Agent session logs and execution plans
 ├── android/                         # Pure Android Native Project
 │   ├── app/
-│   │   ├── build.gradle             # Application build config (versionCode 3, versionName "3.0.0")
+│   │   ├── build.gradle             # Application build config (versionCode 4, versionName "3.1.0")
 │   │   └── src/main/assets/         # Compiled index.android.bundle JS asset
 │   ├── build.gradle                 # Root project Gradle script (compileSdk 34, buildTools 34.0.0)
 │   ├── local.properties             # SDK & NDK paths (sdk.dir, ndk.dir)
@@ -156,7 +162,7 @@ Vyayamai/
 │           ├── TrainerRegisterScreen.js# Multi-Step Trainer Registration Wizard
 │           ├── TrainerConnectionScreen.js # Unified Trainer Workspace ("My Clients")
 │           └── TrainerDashboardScreen.js
-└── Vyayamai-v3.0.0-release.apk      # Compiled Android Release APK v3.0.0 (57.8 MB)
+└── Vyayamai-v3.1.0-release.apk      # Compiled Android Release APK v3.1.0 (57.8 MB)
 ```
 
 ---
@@ -258,10 +264,12 @@ CREATE TABLE daily_nutrition (
 1. **Production Vercel API**: Deployed at `https://gym-saas-src.vercel.app/api`.
 2. **GitHub Source Repository**: Pushed to `Logic-Point-Infotech/Gym-Saas` (`client-module` branch).
 3. **Verified Release APK**:
-   * File: [**`Vyayamai-v3.0.0-release.apk`**](file:///C:/Users/VICTUS/Desktop/MacroMate/Vyayamai-v3.0.0-release.apk) (57.8 MB / 57,780,795 bytes)
-   * `versionCode`: **3**
-   * `versionName`: **`3.0.0`**
+   * File: [**`Vyayamai-v3.1.0-release.apk`**](file:///C:/Users/VICTUS/Desktop/MacroMate/Vyayamai-v3.1.0-release.apk) (57.8 MB / 57,781,999 bytes)
+   * `versionCode`: **4**
+   * `versionName`: **`3.1.0`**
    * Copied to: `Downloads`, `Desktop`, and `MacroMate` root folder.
+4. **MealAI YOLO Deployment Requirement**:
+   * Vercel Node.js serverless functions cannot execute PyTorch/Ultralytics. Run `mealai` as a live HTTP service (`uvicorn src.api.main:app --host 0.0.0.0 --port 8000` with `FOOD_MODEL_WEIGHTS=models/checkpoints/best.pt`) and set `MEAL_AI_URL` in Vercel Environment Variables to that public base URL.
 
 ---
 

@@ -93,6 +93,8 @@ const NutritionScreen = ({ navigation }) => {
     capturedImageUri,
     detectedItems,
     analyzedNutrition,
+    analysisMeta,
+    analysisError,
     isAnalysing,
     handleCapture,
     confirmAndLog,
@@ -200,6 +202,37 @@ const NutritionScreen = ({ navigation }) => {
         </View>
       )}
 
+      {cameraStep === 'error' && (
+        <ScrollView contentContainerStyle={styles.errorContainer}>
+          {capturedImageUri && (
+            <Image source={{ uri: capturedImageUri }} style={styles.resultsImage} />
+          )}
+          <View style={[styles.errorCard, { backgroundColor: theme.surface, borderColor: theme.error || '#FF5252' }]}>
+            <MaterialCommunityIcons name="alert-circle-outline" size={44} color={theme.error || '#FF5252'} />
+            <Text style={[styles.errorTitle, { color: theme.heading }]}>MealAI Detection Error</Text>
+            <Text style={[styles.errorMessage, { color: theme.textPrimary }]}>
+              {analysisError || 'An unknown error occurred while analyzing your meal.'}
+            </Text>
+            <View style={styles.buttonRow}>
+              <TouchableOpacity
+                style={[styles.captureBtn, { backgroundColor: theme.primary }]}
+                onPress={resetFlow}
+              >
+                <MaterialCommunityIcons name="refresh" size={18} color={theme.onPrimary} />
+                <Text style={[styles.captureBtnText, { color: theme.onPrimary }]}>Try Again</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.galleryBtn, { backgroundColor: theme.background, borderColor: theme.border }]}
+                onPress={() => handleCapture(true)}
+              >
+                <MaterialCommunityIcons name="image" size={18} color={theme.heading} />
+                <Text style={[styles.galleryBtnText, { color: theme.heading }]}>Gallery</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </ScrollView>
+      )}
+
       {cameraStep === 'results' && (
         <ScrollView style={styles.resultsContainer}>
           {capturedImageUri && (
@@ -207,12 +240,26 @@ const NutritionScreen = ({ navigation }) => {
           )}
           <View style={[styles.resultsCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Text style={[styles.cardTitle, { color: theme.heading }]}>Detected Foods</Text>
+            {(analysisMeta?.modelVersion || analysisMeta?.confidence !== null) && (
+              <Text style={[styles.modelMetaText, { color: theme.textSecondary }]}>
+                {analysisMeta.modelVersion ? `${analysisMeta.modelVersion}` : 'MealAI YOLO'}
+                {analysisMeta.confidence !== null ? ` · ${(analysisMeta.confidence * 100).toFixed(1)}% conf` : ''}
+                {analysisMeta.inferenceTimeMs !== null ? ` · ${Math.round(analysisMeta.inferenceTimeMs)} ms` : ''}
+              </Text>
+            )}
             {detectedItems.map((item, index) => (
               <View key={index} style={styles.detectedRow}>
                 <MaterialCommunityIcons name="check-circle" size={18} color={theme.success} />
                 <Text style={[styles.detectedText, { color: theme.textPrimary }]}>{item}</Text>
               </View>
             ))}
+
+            {analysisMeta?.llmSummary ? (
+              <View style={[styles.llmSummaryBox, { backgroundColor: theme.background, borderColor: theme.border }]}>
+                <Text style={[styles.llmSummaryLabel, { color: theme.primary }]}>NUTRITION INSIGHT</Text>
+                <Text style={[styles.llmSummaryText, { color: theme.textPrimary }]}>{analysisMeta.llmSummary}</Text>
+              </View>
+            ) : null}
 
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
 
@@ -269,7 +316,7 @@ const NutritionScreen = ({ navigation }) => {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <View style={styles.tabHeader}>
+      <View style={[styles.tabHeader, { borderBottomColor: theme.border }]}>
         <TouchableOpacity
           style={[styles.tabBtn, activeTab === 'log' && { borderBottomColor: theme.primary, borderBottomWidth: 3 }]}
           onPress={() => setActiveTab('log')}
@@ -296,7 +343,7 @@ const NutritionScreen = ({ navigation }) => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, paddingTop: 50 },
-  tabHeader: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: '#303030' },
+  tabHeader: { flexDirection: 'row', borderBottomWidth: 1 },
   tabBtn: { flex: 1, paddingVertical: 14, alignItems: 'center' },
   tabBtnText: { fontSize: 15, fontWeight: 'bold' },
   tabContent: { flex: 1, padding: 16 },
@@ -337,7 +384,15 @@ const styles = StyleSheet.create({
   saveLogBtnText: { fontSize: 15, fontWeight: 'bold' },
   retakeBtn: { marginTop: 12, alignItems: 'center', padding: 10 },
   retakeBtnText: { fontSize: 14 },
-  successTitle: { fontSize: 22, fontWeight: 'bold', marginTop: 16 }
+  successTitle: { fontSize: 22, fontWeight: 'bold', marginTop: 16 },
+  errorContainer: { flexGrow: 1, padding: 16, justifyContent: 'center' },
+  errorCard: { padding: 24, borderRadius: 20, borderWidth: 1.5, alignItems: 'center', gap: 12 },
+  errorTitle: { fontSize: 18, fontWeight: 'bold', textAlign: 'center' },
+  errorMessage: { fontSize: 14, textAlign: 'center', lineHeight: 20, marginBottom: 8 },
+  modelMetaText: { fontSize: 11, marginTop: 4, marginBottom: 4 },
+  llmSummaryBox: { marginTop: 14, padding: 12, borderRadius: 12, borderWidth: 1 },
+  llmSummaryLabel: { fontSize: 10, fontWeight: 'bold', letterSpacing: 0.8, marginBottom: 4 },
+  llmSummaryText: { fontSize: 13, lineHeight: 18 }
 });
 
 export default NutritionScreen;
