@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Alert, Platform, PermissionsAndroid } from 'react-native';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
-import client from '../api/client';
+import { detectFoodOnDevice } from '../services/mealAiOnDevice';
 
 const useFoodAnalysis = (onSuccess) => {
   const [cameraStep, setCameraStep] = useState('capture');
@@ -89,45 +89,31 @@ const useFoodAnalysis = (onSuccess) => {
     setCameraStep('analysing');
 
     try {
-      const formData = new FormData();
-      formData.append('image', {
-        uri: asset.uri,
-        type: asset.type || 'image/jpeg',
-        name: asset.fileName || 'meal.jpg',
-      });
-
-      const res = await client.post('/nutrition/analyze-image', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        timeout: 35000,
+      const result = await detectFoodOnDevice(asset.uri, {
+        confThreshold: 0.25,
+        iouThreshold: 0.45,
       });
 
       setIsAnalysing(false);
-
-      if (res && res.data && res.data.success !== false && Array.isArray(res.data.detected_foods) && res.data.detected_foods.length > 0) {
-        setDetectedItems(res.data.detected_foods);
-        setAnalyzedNutrition({
-          calories: res.data.calories ?? 0,
-          protein: res.data.protein ?? 0,
-          carbs: res.data.carbs ?? 0,
-          fats: res.data.fats ?? 0
-        });
-        setAnalysisMeta({
-          confidence: res.data.confidence ?? null,
-          modelVersion: res.data.model_version ?? null,
-          inferenceTimeMs: res.data.inference_time_ms ?? null,
-          llmSummary: res.data.llm_summary ?? null,
-          detections: Array.isArray(res.data.detections) ? res.data.detections : [],
-        });
-        setCameraStep('results');
-      } else {
-        const errorMsg = res?.data?.message || 'No food detected by the MealAI YOLO model.';
-        setAnalysisError(errorMsg);
-        setCameraStep('error');
-      }
+      setDetectedItems(result.detected_foods);
+      setAnalyzedNutrition({
+        calories: result.calories,
+        protein: result.protein,
+        carbs: result.carbs,
+        fats: result.fats,
+      });
+      setAnalysisMeta({
+        confidence: result.confidence,
+        modelVersion: result.model_version,
+        inferenceTimeMs: result.inference_time_ms,
+        llmSummary: result.llm_summary,
+        detections: result.detections,
+      });
+      setCameraStep('results');
     } catch (err) {
-      console.error('[AI Image Analysis Error]', err);
+      console.error('[On-Device MealAI Error]', err);
       setIsAnalysing(false);
-      const errorMsg = err.message || 'Unable to connect to the MealAI YOLO food detection service.';
+      const errorMsg = err.message || 'Unable to run on-device YOLO food detection.';
       setAnalysisError(errorMsg);
       setCameraStep('error');
     }
