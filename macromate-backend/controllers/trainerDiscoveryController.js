@@ -102,6 +102,24 @@ const requestTrainerAssignment = async (req, res, next) => {
       return res.status(404).json({ message: 'Trainer account not found' });
     }
 
+    const [clientUser] = await connection.query(
+      "SELECT id, gym_id, role FROM users WHERE id = ?",
+      [userId]
+    );
+    if (!clientUser || clientUser.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({ message: 'Client account not found' });
+    }
+
+    const clientGymId = clientUser[0].gym_id;
+    const trainerGymId = trainerUser[0].gym_id;
+    if (!clientGymId || !trainerGymId || clientGymId !== trainerGymId) {
+      await connection.rollback();
+      return res.status(400).json({
+        message: 'Cross-gym assignment rejected: both you and your trainer must belong to the same recruited gym.'
+      });
+    }
+
     const actualTrainerId = trainerUser[0].id;
 
     // Deactivate previous active allocations for this client

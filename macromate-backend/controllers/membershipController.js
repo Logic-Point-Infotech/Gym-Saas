@@ -117,7 +117,13 @@ const selectMembership = async (req, res, next) => {
       planPrice = isCoaching ? 4999 : 2999;
     }
 
-    const targetGymId = gym_id || (plan ? plan.gym_id : null) || 'gym_default_001';
+    const [clientRows] = await db.query('SELECT gym_id FROM users WHERE id = ?', [userId]).catch(() => [[]]);
+    const targetGymId = gym_id || (plan ? plan.gym_id : null) || (clientRows && clientRows[0]?.gym_id) || null;
+    if (!targetGymId) {
+      return res.status(400).json({
+        message: 'You must be recruited by a gym before activating a membership plan.'
+      });
+    }
     const startDate = new Date().toISOString().split('T')[0];
     const endDateObj = new Date();
     endDateObj.setMonth(endDateObj.getMonth() + durationMonths);

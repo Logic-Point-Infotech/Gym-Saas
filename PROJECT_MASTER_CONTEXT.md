@@ -73,6 +73,13 @@
 * **Verified INT8 Accuracy**: Samosa `0.9612 (FP32) → 0.9591 (INT8)`, Pav Bhaji `0.9045 (INT8)`.
 * **iOS Setup Note**: To enable on-device 2-stage inference on iOS, run `pod install` on macOS/Xcode and add both `best.onnx` and `classifier_best.onnx` to **Copy Bundle Resources**.
 
+### Phase 9: Backend Security Lockdown & Cross-Role Allocation Integrity
+* **`trainerApiRoutes.js` Auth & Active Allocation Fixes**: Added `protect` JWT middleware to all `/users`, `/memberships`, `/allocations`, `/trainer/dashboard-stats`, and `/trainer/history/:trainerId` endpoints (previously unauthenticated). Filtered `ta.is_active = TRUE` across all active allocation queries and dashboard stats so trainers no longer see former/unassigned clients. Updated `POST /allocations` to explicitly set `is_active = TRUE, allocated_at = NOW()` and stamp `unallocated_at = NOW()` when deactivating prior links.
+* **Trainer-Client Ownership Checks**: Added active-allocation ownership verification to `dietPlanController.js` (`getDietPlanForClient`, `publishDietPlan`) and `workoutController.js` (`getWorkoutPlanForClient`, `publishWorkoutPlan`) so only the client, an admin, or an actively assigned trainer can access/publish plans.
+* **Same-Gym Enforcement**: Updated `trainerDiscoveryController.js` (`requestTrainerAssignment`) to reject cross-gym or unassigned-user trainer assignments.
+* **Removed Fake Gym Fallback**: Updated `membershipController.js` (`selectMembership`) to derive `gym_id` from the client's real `users.gym_id` instead of falling back to nonexistent `'gym_default_001'`.
+* **Live DB Cleanup**: Deleted invalid self-allocated trainer row `gym_rec_mxd399vn` (`VT-2026-T0007`) and deactivated unassigned-client active link `cmxdd7oa5c31321aa4179` (`VM-2026-00014` → `VT-2026-T0011`). All 3 remaining active allocations have matching, non-null `gym_id`.
+
 ---
 
 ## 3. 🛠️ Tech Stack & Environment Specifications

@@ -60,11 +60,30 @@ const getDietPlan = async (req, res, next) => {
   }
 };
 
+async function canAccessClientPlan(user, targetClientId, requireWrite = false) {
+  if (!user || !targetClientId) return false;
+  const role = (user.role || '').toUpperCase();
+  if (role === 'ADMIN') return true;
+  if (!requireWrite && user.id === targetClientId) return true;
+  if (role === 'TRAINER') {
+    const [alloc] = await db.query(
+      'SELECT id FROM trainer_allocations WHERE trainer_id = ? AND client_id = ? AND is_active = TRUE LIMIT 1',
+      [user.id, targetClientId]
+    ).catch(() => [[]]);
+    return Array.isArray(alloc) && alloc.length > 0;
+  }
+  return false;
+}
+
 const getDietPlanForClient = async (req, res, next) => {
   try {
     const targetClientId = req.params.clientId || req.params.id || req.query.client_id;
     if (!targetClientId) {
       return res.status(400).json({ message: 'Client ID is required' });
+    }
+    const allowed = await canAccessClientPlan(req.user, targetClientId, false);
+    if (!allowed) {
+      return res.status(403).json({ message: 'Forbidden: you are not assigned to this client' });
     }
 
     const [rows] = await db.query(
@@ -126,6 +145,11 @@ const publishDietPlan = async (req, res, next) => {
 
   if (!targetClientId) {
     return res.status(400).json({ message: 'Client ID is required' });
+  }
+
+  const allowed = await canAccessClientPlan(req.user, targetClientId, true);
+  if (!allowed) {
+    return res.status(403).json({ message: 'Forbidden: only an actively assigned trainer or admin can publish a diet plan for this client' });
   }
 
   try {
