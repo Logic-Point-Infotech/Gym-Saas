@@ -14,7 +14,8 @@ import NUTRITION_TABLE from '../data/mealAiNutrition.json';
 const MODEL_INPUT_SIZE = 640;
 const PAD_VALUE = 114 / 255;
 const ANDROID_ASSET_PATH = 'mealai/best.onnx';
-const LOCAL_MODEL_FILENAME = 'mealai_yolo11s_v5_best.onnx';
+const LOCAL_MODEL_FILENAME = 'mealai_yolo11s_v5_18cls.onnx';
+const LEGACY_MODEL_FILENAME = 'mealai_yolo11s_v5_best.onnx';
 const MODEL_VERSION = 'YOLO11s-v5-ONNX (On-Device)';
 
 let cachedSession = null;
@@ -28,6 +29,11 @@ function stripFileScheme(uri) {
 async function resolveModelPath() {
   if (Platform.OS === 'android') {
     const destPath = `${RNFS.DocumentDirectoryPath}/${LOCAL_MODEL_FILENAME}`;
+    const legacyPath = `${RNFS.DocumentDirectoryPath}/${LEGACY_MODEL_FILENAME}`;
+    const legacyExists = await RNFS.exists(legacyPath);
+    if (legacyExists) {
+      await RNFS.unlink(legacyPath).catch(() => {});
+    }
     const exists = await RNFS.exists(destPath);
     if (exists) {
       const stat = await RNFS.stat(destPath);

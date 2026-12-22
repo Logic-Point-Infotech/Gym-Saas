@@ -61,7 +61,7 @@
 * **Client Camera UI (`src/hooks/useFoodAnalysis.js`, `src/screens/NutritionScreen.js`)**: Added `cameraStep === 'error'` inline error card showing the exact error message with **Try Again** and **Gallery** actions. Results card now shows real `modelVersion`, top confidence %, inference time (ms), and optional `llmSummary`.
 
 ### Phase 8: v3.2.0 Cross-Platform On-Device YOLO11s Inference (`onnxruntime-react-native`)
-* **Zero External Server Required**: Migrated AI Meal Camera detection to run fully **on-device** across Android & iOS via `onnxruntime-react-native@1.19.2`, using the exported `mealai/models/exports/best.onnx` (44.8 MB FP32, YOLO11s v5, 640×640 input, 18 food classes).
+* **Zero External Server Required**: Migrated AI Meal Camera detection to run fully **on-device** across Android & iOS via `onnxruntime-react-native@1.19.2`, using the freshly exported v5 `mealai/models/exports/best.onnx` (36.2 MB FP32, YOLO11s v5, `640×640` input, `[1, 22, 8400]` output, 18 food classes).
 * **Shared On-Device Service (`src/services/mealAiOnDevice.js`)**:
   * Lazily copies `android/app/src/main/assets/mealai/best.onnx` to document storage on Android (or reads `MainBundlePath/best.onnx` on iOS) and caches the singleton `InferenceSession`.
   * Resizes images to max `640×640` via `@bam.tech/react-native-image-resizer`, decodes JPEG pixels with `base64-js` + `jpeg-js`, applies standard YOLO letterbox padding (`114/255`), and builds an NCHW `Float32Array` `[1, 3, 640, 640]` tensor.
@@ -171,7 +171,7 @@ Vyayamai/
 │           ├── TrainerRegisterScreen.js# Multi-Step Trainer Registration Wizard
 │           ├── TrainerConnectionScreen.js # Unified Trainer Workspace ("My Clients")
 │           └── TrainerDashboardScreen.js
-└── Vyayamai-v3.2.0-release.apk      # Compiled Android Release APK v3.2.0 (235.8 MB, On-Device ONNX)
+└── Vyayamai-v3.2.0-release.apk      # Compiled Android Release APK v3.2.0 (231.0 MB, On-Device ONNX v5 18-class)
 ```
 
 ---
@@ -273,12 +273,12 @@ CREATE TABLE daily_nutrition (
 1. **Production Vercel API**: Deployed at `https://gym-saas-src.vercel.app/api`.
 2. **GitHub Source Repository**: Pushed to `Logic-Point-Infotech/Gym-Saas` (`client-module` branch).
 3. **Verified Release APK**:
-   * File: [**`Vyayamai-v3.2.0-release.apk`**](file:///C:/Users/VICTUS/Desktop/MacroMate/Vyayamai-v3.2.0-release.apk) (235.83 MB / 247,280,885 bytes)
+   * File: [**`Vyayamai-v3.2.0-release.apk`**](file:///C:/Users/VICTUS/Desktop/MacroMate/Vyayamai-v3.2.0-release.apk) (231.01 MB / 242,228,465 bytes)
    * `versionCode`: **5**
    * `versionName`: **`3.2.0`**
-   * Note: Moved from `android/app/build/outputs/apk/release/app-release.apk` directly to the `MacroMate` root folder (not duplicated to `Desktop`/`Downloads` to save `C:` disk space).
+   * Note: Replaced in place inside the `MacroMate` root folder.
 4. **On-Device AI Model**:
-   * Bundled inside APK at `android/app/src/main/assets/mealai/best.onnx` (44.8 MB FP32, YOLO11s v5).
+   * Bundled inside APK at `android/app/src/main/assets/mealai/best.onnx` (36.2 MB FP32, YOLO11s v5, `[1, 22, 8400]` output, 18 classes).
    * For iOS builds, run `pod install` on macOS/Xcode and add `mealai/models/exports/best.onnx` to **Copy Bundle Resources**.
 
 ---
