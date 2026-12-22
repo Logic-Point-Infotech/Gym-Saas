@@ -171,7 +171,7 @@ Vyayamai/
 │           ├── TrainerRegisterScreen.js# Multi-Step Trainer Registration Wizard
 │           ├── TrainerConnectionScreen.js # Unified Trainer Workspace ("My Clients")
 │           └── TrainerDashboardScreen.js
-└── Vyayamai-v3.2.0-release.apk      # Compiled Android Release APK v3.2.0 (On-Device ONNX)
+└── Vyayamai-v3.2.0-release.apk      # Compiled Android Release APK v3.2.0 (235.8 MB, On-Device ONNX)
 ```
 
 ---
@@ -273,10 +273,10 @@ CREATE TABLE daily_nutrition (
 1. **Production Vercel API**: Deployed at `https://gym-saas-src.vercel.app/api`.
 2. **GitHub Source Repository**: Pushed to `Logic-Point-Infotech/Gym-Saas` (`client-module` branch).
 3. **Verified Release APK**:
-   * File: [**`Vyayamai-v3.2.0-release.apk`**](file:///C:/Users/VICTUS/Desktop/MacroMate/Vyayamai-v3.2.0-release.apk)
+   * File: [**`Vyayamai-v3.2.0-release.apk`**](file:///C:/Users/VICTUS/Desktop/MacroMate/Vyayamai-v3.2.0-release.apk) (235.83 MB / 247,280,885 bytes)
    * `versionCode`: **5**
    * `versionName`: **`3.2.0`**
-   * Copied to: `Downloads`, `Desktop`, and `MacroMate` root folder.
+   * Note: Moved from `android/app/build/outputs/apk/release/app-release.apk` directly to the `MacroMate` root folder (not duplicated to `Desktop`/`Downloads` to save `C:` disk space).
 4. **On-Device AI Model**:
    * Bundled inside APK at `android/app/src/main/assets/mealai/best.onnx` (44.8 MB FP32, YOLO11s v5).
    * For iOS builds, run `pod install` on macOS/Xcode and add `mealai/models/exports/best.onnx` to **Copy Bundle Resources**.
