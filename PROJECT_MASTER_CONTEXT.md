@@ -60,14 +60,18 @@
 * **Temp Upload Cleanup**: Added guaranteed cleanup of temporary uploaded files in `/tmp/uploads/`.
 * **Client Camera UI (`src/hooks/useFoodAnalysis.js`, `src/screens/NutritionScreen.js`)**: Added `cameraStep === 'error'` inline error card showing the exact error message with **Try Again** and **Gallery** actions. Results card now shows real `modelVersion`, top confidence %, inference time (ms), and optional `llmSummary`.
 
-### Phase 8: v3.2.0 Cross-Platform On-Device YOLO11s Inference (`onnxruntime-react-native`)
-* **Zero External Server Required**: Migrated AI Meal Camera detection to run fully **on-device** across Android & iOS via `onnxruntime-react-native@1.19.2`, using the freshly exported v5 `mealai/models/exports/best.onnx` (36.2 MB FP32, YOLO11s v5, `640×640` input, `[1, 22, 8400]` output, 18 food classes).
-* **Shared On-Device Service (`src/services/mealAiOnDevice.js`)**:
-  * Lazily copies `android/app/src/main/assets/mealai/best.onnx` to document storage on Android (or reads `MainBundlePath/best.onnx` on iOS) and caches the singleton `InferenceSession`.
-  * Resizes images to max `640×640` via `@bam.tech/react-native-image-resizer`, decodes JPEG pixels with `base64-js` + `jpeg-js`, applies standard YOLO letterbox padding (`114/255`), and builds an NCHW `Float32Array` `[1, 3, 640, 640]` tensor.
-  * Dynamically handles both `[1, 22, 8400]` and `[1, 8400, 22]` YOLO output layouts, runs confidence thresholding (`0.25`) + per-class NMS (`iou = 0.45`), and returns real detections or throws the exact error straight to the UI (zero fallbacks).
-* **Offline Nutrition & Class Data**: Added `src/data/mealAiClasses.json` (18 classes) and `src/data/mealAiNutrition.json` (45 verified profiles exported directly from `mealai/src/nutrition/food_mapping.py`; 1-to-1 match for all 18 classes).
-* **iOS Setup Note**: To enable on-device inference on iOS, run `pod install` on macOS/Xcode and add `mealai/models/exports/best.onnx` to the Xcode app target's **Copy Bundle Resources**.
+### Phase 8: v3.2.0 Cross-Platform Two-Stage On-Device MealAI (`onnxruntime-react-native`)
+* **Zero External Server Required**: Migrated AI Meal Camera detection to run the **full 2-stage `detector.py` pipeline** completely **on-device** across Android & iOS via `onnxruntime-react-native@1.19.2`:
+  * **Stage 1 — YOLO11s v5** (`android/app/src/main/assets/mealai/best.onnx`, **36.2 MB** FP32, `640×640`, `[1, 22, 8400]`, 18 broad categories, class-agnostic NMS `iou = max(iou, 0.55)`).
+  * **Stage 2 — ConvNeXt-Tiny INT8** (`android/app/src/main/assets/mealai/classifier_best.onnx`, **26.94 MB** dynamic QUInt8 quantized from 106.3 MB FP32, `224×224` ImageNet-normalized, 33 specific Indian & international dishes).
+* **Exact Parity with `mealai/src/detection/detector.py` (`src/services/mealAiOnDevice.js`)**:
+  * Decodes the resized `640×640` JPEG once via `@bam.tech/react-native-image-resizer` + `base64-js` + `jpeg-js`.
+  * Runs Stage-1 YOLO11s with letterbox padding (`114/255`) and class-agnostic NMS.
+  * Runs Stage-2 ConvNeXt-Tiny on each detected crop with `STAGE2_ALLOWED_REFINEMENTS`, `>= 0.78` override, `>= 0.65` compatible-parent refinement (`0.4 * det + 0.6 * cls`), and full-image Stage-2 fallback only when YOLO finds 0 boxes (`cls >= 0.72` and RGB std-dev `> 12.0`).
+  * Zero mock/hardcoded fallbacks — real errors go directly to `cameraStep === 'error'`.
+* **Offline Nutrition & Class Data**: Added `src/data/mealAiClasses.json` (18 Stage-1 classes), `src/data/mealAiClassifierClasses.json` (33 Stage-2 dishes), and `src/data/mealAiNutrition.json` (45 verified profiles exported from `mealai/src/nutrition/food_mapping.py`).
+* **Verified INT8 Accuracy**: Samosa `0.9612 (FP32) → 0.9591 (INT8)`, Pav Bhaji `0.9045 (INT8)`.
+* **iOS Setup Note**: To enable on-device 2-stage inference on iOS, run `pod install` on macOS/Xcode and add both `best.onnx` and `classifier_best.onnx` to **Copy Bundle Resources**.
 
 ---
 
@@ -171,7 +175,7 @@ Vyayamai/
 │           ├── TrainerRegisterScreen.js# Multi-Step Trainer Registration Wizard
 │           ├── TrainerConnectionScreen.js # Unified Trainer Workspace ("My Clients")
 │           └── TrainerDashboardScreen.js
-└── Vyayamai-v3.2.0-release.apk      # Compiled Android Release APK v3.2.0 (231.0 MB, On-Device ONNX v5 18-class)
+└── Vyayamai-v3.2.0-release.apk      # Compiled Android Release APK v3.2.0 (250.1 MB, 2-Stage On-Device ONNX)
 ```
 
 ---
@@ -273,12 +277,13 @@ CREATE TABLE daily_nutrition (
 1. **Production Vercel API**: Deployed at `https://gym-saas-src.vercel.app/api`.
 2. **GitHub Source Repository**: Pushed to `Logic-Point-Infotech/Gym-Saas` (`client-module` branch).
 3. **Verified Release APK**:
-   * File: [**`Vyayamai-v3.2.0-release.apk`**](file:///C:/Users/VICTUS/Desktop/MacroMate/Vyayamai-v3.2.0-release.apk) (231.01 MB / 242,228,465 bytes)
+   * File: [**`Vyayamai-v3.2.0-release.apk`**](file:///C:/Users/VICTUS/Desktop/MacroMate/Vyayamai-v3.2.0-release.apk) (250.07 MB / 262,213,973 bytes)
    * `versionCode`: **5**
    * `versionName`: **`3.2.0`**
    * Note: Replaced in place inside the `MacroMate` root folder.
-4. **On-Device AI Model**:
-   * Bundled inside APK at `android/app/src/main/assets/mealai/best.onnx` (36.2 MB FP32, YOLO11s v5, `[1, 22, 8400]` output, 18 classes).
+4. **On-Device AI Models**:
+   * Stage 1: `android/app/src/main/assets/mealai/best.onnx` (36.2 MB FP32, YOLO11s v5, `[1, 22, 8400]` output, 18 classes).
+   * Stage 2: `android/app/src/main/assets/mealai/classifier_best.onnx` (26.94 MB INT8, ConvNeXt-Tiny, `224×224`, 33 Indian & international dishes).
    * For iOS builds, run `pod install` on macOS/Xcode and add `mealai/models/exports/best.onnx` to **Copy Bundle Resources**.
 
 ---
