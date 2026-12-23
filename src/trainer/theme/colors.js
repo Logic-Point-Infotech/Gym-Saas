@@ -39,6 +39,8 @@ export const darkTheme = {
   error:                    '#F44336',
   errorContainer:           'rgba(244,67,54,0.12)',
   onPrimary:                '#0A0A12',
+  onAccent:                 '#0A0A12',
+  surfaceElevated:          '#222228',
   white:                    '#FFFFFF',
   black:                    '#000000',
   transparent:              'transparent',

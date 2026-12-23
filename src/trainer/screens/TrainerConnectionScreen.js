@@ -1,5 +1,6 @@
 // src/trainer/screens/TrainerConnectionScreen.js
 import React, { useState, useEffect, useContext, useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   View,
   Text,
@@ -151,10 +152,12 @@ const TrainerConnectionScreen = () => {
     }
   }, [isRecruited]);
 
-  useEffect(() => {
-    fetchAssignedClients();
-    fetchAppointments();
-  }, [fetchAssignedClients, fetchAppointments]);
+  useFocusEffect(
+    useCallback(() => {
+      fetchAssignedClients();
+      fetchAppointments();
+    }, [fetchAssignedClients, fetchAppointments])
+  );
 
   useEffect(() => {
     fetchClientWorkspaceData(selectedClient?.id);
@@ -813,7 +816,7 @@ const styles = StyleSheet.create({
   clientChip: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: colors.border, gap: 6 },
   clientChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
   clientChipText: { fontSize: 13, fontWeight: 'bold', color: colors.heading },
-  clientChipTextActive: { color: colors.onAccent },
+  clientChipTextActive: { color: colors.onPrimary },
   sectionTabs: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.border },
   sectionTab: { flex: 1, paddingVertical: 12, alignItems: 'center' },
   sectionTabActive: { borderBottomWidth: 2, borderBottomColor: colors.accent },
@@ -823,9 +826,9 @@ const styles = StyleSheet.create({
   emptyMsg: { textAlign: 'center', color: colors.textMuted, marginTop: 40, fontSize: 13 },
   msgBubble: { padding: 10, borderRadius: 12, marginBottom: 8, maxWidth: '80%' },
   msgMe: { backgroundColor: colors.accent, alignSelf: 'flex-end' },
-  msgOther: { backgroundColor: colors.surfaceElevated, alignSelf: 'flex-start' },
+  msgOther: { backgroundColor: colors.surfaceHigh, alignSelf: 'flex-start' },
   msgText: { fontSize: 13 },
-  msgTextMe: { color: colors.onAccent, fontWeight: '500' },
+  msgTextMe: { color: colors.onPrimary, fontWeight: '500' },
   msgTextOther: { color: colors.heading },
   msgTime: { fontSize: 9, color: colors.textMuted, marginTop: 4, alignSelf: 'flex-end' },
   inputRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
@@ -853,7 +856,7 @@ const styles = StyleSheet.create({
   addOutlineBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.accent, marginBottom: 12 },
   addMiniText: { fontSize: 12, fontWeight: 'bold', color: colors.accent },
   actionBtn: { height: 48, borderRadius: 12, backgroundColor: colors.accent, justifyContent: 'center', alignItems: 'center', marginTop: 4 },
-  actionBtnText: { fontSize: 15, fontWeight: 'bold', color: colors.onAccent },
+  actionBtnText: { fontSize: 15, fontWeight: 'bold', color: colors.onPrimary },
   aptItem: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, marginBottom: 8 },
 });
 

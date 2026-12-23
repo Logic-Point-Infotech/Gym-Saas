@@ -13,31 +13,36 @@ const getProfile = async (req, res, next) => {
               g.name as gym_name,
               cp.age, cp.gender, cp.height_cm, cp.weight_kg, cp.bmi, cp.fitness_goal,
               cp.dietary_preference, cp.activity_level, cp.daily_calorie_target,
-              m.status as membership_status,
-              t.name as trainer_name, t.email as trainer_email
+              m.status as membership_status, m."planName" as plan_name,
+              t.id as trainer_id, t.name as trainer_name, t.email as trainer_email
        FROM users u
        LEFT JOIN gyms g ON u.gym_id = g.id
        LEFT JOIN client_profiles cp ON u.id = cp.client_id
-       LEFT JOIN memberships m ON u.id = m.client_id AND m.status = 'active'
-       LEFT JOIN trainer_allocations ta ON u.id = ta.client_id AND ta.is_active = true
+       LEFT JOIN memberships m ON u.id = m.client_id AND UPPER(m.status) = 'ACTIVE'
+       LEFT JOIN trainer_allocations ta ON u.id = ta.client_id AND ta.is_active = TRUE
        LEFT JOIN users t ON ta.trainer_id = t.id
-       WHERE u.id = ?`,
+       WHERE u.id = ?
+       ORDER BY m.end_date DESC NULLS LAST
+       LIMIT 1`,
       [userId]
     );
 
     if (rows && rows.length > 0) {
       const u = rows[0];
       const gymName = u.gym_name || (u.gym_id ? 'Active Gym' : null);
+      const hasTrainer = Boolean(u.gym_id && u.trainer_id && u.trainer_name);
       return res.json({
         ...u,
         role: (u.role || '').toLowerCase(),
         gym_id: u.gym_id || null,
         gym_name: gymName,
         gymName: gymName,
-        phone: u.phone || '+91 9876543210',
-        plan_name: u.gym_id ? 'Active Gym Membership' : null,
-        trainer_name: u.gym_id ? (u.trainer_name || 'Assigned Coach') : null,
-        trainer_email: u.gym_id ? u.trainer_email : null
+        phone: u.phone || '',
+        plan_name: u.plan_name || null,
+        trainer_id: hasTrainer ? u.trainer_id : null,
+        trainer_name: hasTrainer ? u.trainer_name : null,
+        trainerName: hasTrainer ? u.trainer_name : null,
+        trainer_email: hasTrainer ? u.trainer_email : null
       });
     }
 

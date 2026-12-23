@@ -197,7 +197,8 @@ const WorkoutScreen = ({ navigation }) => {
     );
   }
 
-  const hasTrainerPlan = !!(plan && plan.days && plan.days.length > 0);
+  const isUnassigned = accountState === CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_UNASSIGNED;
+  const hasTrainerPlan = !isUnassigned && !!(plan && plan.days && plan.days.length > 0);
   const displayDays = (activeTab === 'trainer' && hasTrainerPlan)
     ? plan.days
     : SUGGESTED_DAY_WORKOUTS;
@@ -266,19 +267,31 @@ const WorkoutScreen = ({ navigation }) => {
         </TouchableOpacity>
       )}
 
-      {/* If Trainer Tab active but no trainer plan published yet */}
+      {/* If Trainer Tab active but no trainer assigned or no trainer plan published yet */}
       {activeTab === 'trainer' && !hasTrainerPlan ? (
         <View style={[styles.emptyTrainerPlanCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Icon name="account-clock-outline" size={48} color={theme.primary} />
-          <Text style={[styles.emptyTrainerTitle, { color: theme.heading }]}>No Trainer Routine Assigned Yet</Text>
-          <Text style={[styles.emptyTrainerSub, { color: theme.textSecondary }]}>
-            Your personal coach will assign a customized workout routine to your profile. Switch to "Suggested Split" to follow weekly training routines in the meantime.
+          <Icon name={isUnassigned ? 'account-search-outline' : 'account-clock-outline'} size={48} color={theme.primary} />
+          <Text style={[styles.emptyTrainerTitle, { color: theme.heading }]}>
+            {isUnassigned ? 'No Personal Trainer Connected' : 'No Trainer Routine Assigned Yet'}
           </Text>
+          <Text style={[styles.emptyTrainerSub, { color: theme.textSecondary }]}>
+            {isUnassigned
+              ? 'Select a personal coach from your gym to receive customized day-wise workouts tailored to your goals.'
+              : 'Your personal coach will assign a customized workout routine to your profile. Switch to "Suggested Split" to follow weekly training routines in the meantime.'}
+          </Text>
+          {isUnassigned ? (
+            <TouchableOpacity
+              style={[styles.switchSplitBtn, { backgroundColor: theme.primary, marginBottom: 10 }]}
+              onPress={() => navigation?.navigate('Trainer')}
+            >
+              <Text style={[styles.switchSplitBtnText, { color: theme.onPrimary }]}>Find a Trainer</Text>
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity
-            style={[styles.switchSplitBtn, { backgroundColor: theme.primary }]}
+            style={[styles.switchSplitBtn, { backgroundColor: isUnassigned ? theme.background : theme.primary, borderWidth: isUnassigned ? 1 : 0, borderColor: theme.border }]}
             onPress={() => setActiveTab('suggested')}
           >
-            <Text style={[styles.switchSplitBtnText, { color: theme.onPrimary }]}>View Suggested Split</Text>
+            <Text style={[styles.switchSplitBtnText, { color: isUnassigned ? theme.heading : theme.onPrimary }]}>View Suggested Split</Text>
           </TouchableOpacity>
         </View>
       ) : (

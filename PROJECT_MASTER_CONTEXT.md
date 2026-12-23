@@ -97,6 +97,13 @@
   * Added automatic `notifications` when a client disconnects a trainer or when a trainer leaves a gym (`disassociateMemberIntegration`), unlinking all affected clients cleanly.
   * Added `useFocusEffect` auto-refresh on `HomeScreen`, `TrainerScreen`, `WorkoutScreen`, and `DietPlanScreen` so newly assigned plans or trainer disconnects appear immediately everywhere.
 
+### Phase 11: Professional Polish, Fake Coach Fix & Trainer Workspace Repair
+* **Fixed Fake `'Assigned Coach'` Bug (`macromate-backend/controllers/profileController.js`)**: Removed the hardcoded fallback `u.trainer_name || 'Assigned Coach'` and hardcoded `'Active Gym Membership'`, returning real `trainer_id`, `trainer_name`, and `m."planName"`. Previously, any recruited client without a trainer was still treated as `ACTIVE_WITH_TRAINER_ASSIGNED` across Home, Trainer Discovery, Workout, and Diet screens.
+* **Fixed Missing Color Tokens in Trainer Theme (`src/trainer/theme/colors.js`, `TrainerConnectionScreen.js`)**: Added `onAccent` and `surfaceElevated` aliases and replaced references with `colors.onPrimary` / `colors.surfaceHigh` so buttons, active chips, and incoming chat bubbles render properly. Added `useFocusEffect` auto-refresh to `TrainerConnectionScreen`.
+* **Mounted Active Trainer Tab (`src/trainer/navigation/TrainerTabNavigator.js`)**: Replaced dead-mounted `TrainerClientsScreen` with the upgraded `TrainerConnectionScreen` inside the **My Clients** tab.
+* **Unassigned Trainer UX (`WorkoutScreen.js`, `DietPlanScreen.js`)**: Added clear **"Find a Trainer"** CTAs and hid stale plans/coach badges whenever `accountState === ACTIVE_WITH_TRAINER_UNASSIGNED`.
+* **Production Deployment Sync**: Fast-forwarded `main` branch to match `client-module` so Vercel deploys all live backend security and workflow fixes.
+
 ---
 
 ## 3. 🛠️ Tech Stack & Environment Specifications

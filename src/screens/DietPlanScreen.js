@@ -104,8 +104,9 @@ const DietPlanScreen = ({ navigation }) => {
     );
   }
 
-  const meals = dietPlan?.meals || dietPlan?.meal_schedule || [];
-  const assignedCoachName = profile?.trainer_name || membership?.trainer_name || dietPlan?.trainer_name;
+  const isUnassigned = accountState === CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_UNASSIGNED;
+  const meals = isUnassigned ? [] : (dietPlan?.meals || dietPlan?.meal_schedule || []);
+  const assignedCoachName = isUnassigned ? null : (profile?.trainer_name || membership?.trainer_name || null);
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -132,12 +133,20 @@ const DietPlanScreen = ({ navigation }) => {
               </Text>
             </View>
             <View style={[styles.badge, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
-              <MaterialCommunityIcons name="check-decagram" size={16} color={theme.primary} />
+              <MaterialCommunityIcons name={assignedCoachName ? 'check-decagram' : 'account-search-outline'} size={16} color={theme.primary} />
               <Text style={[styles.badgeText, { color: theme.primary }]}>
                 {assignedCoachName ? 'PERSONAL COACH' : 'NOT ASSIGNED'}
               </Text>
             </View>
           </View>
+          {isUnassigned && (
+            <TouchableOpacity
+              style={{ marginTop: 12, backgroundColor: theme.primary, paddingVertical: 10, borderRadius: 10, alignItems: 'center' }}
+              onPress={() => navigation.navigate('Trainer')}
+            >
+              <Text style={{ color: theme.onPrimary, fontWeight: 'bold', fontSize: 13 }}>Find a Trainer</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Daily Guidelines Checklist */}
