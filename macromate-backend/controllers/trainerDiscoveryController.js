@@ -12,8 +12,9 @@ const getTrainers = async (req, res, next) => {
     let queryStr = `
       SELECT u.id, u.name, u.email, u.member_id as trainer_id, u.gym_id,
              COALESCE(tp.specialization, 'Hypertrophy & Strength') as specialization,
-             COALESCE(tp.experience_years, 5) as experience_years,
-             COALESCE(tp.bio, 'Experienced personal coach') as bio
+             COALESCE(tp.experience_years, 0) as experience_years,
+             COALESCE(tp.bio, '') as bio,
+             tp.rating
       FROM users u
       LEFT JOIN trainer_profiles tp ON u.id = tp.trainer_id
       WHERE UPPER(u.role) = 'TRAINER'
@@ -42,8 +43,8 @@ const getTrainers = async (req, res, next) => {
 
     const formatted = (rows || []).map(t => ({
       ...t,
-      title: 'Certified Master Trainer',
-      rating: 4.9,
+      title: t.specialization ? `${t.specialization} Coach` : 'Personal Trainer',
+      rating: t.rating ?? null,
     }));
 
     return res.json({ count: formatted.length, data: formatted });
@@ -59,8 +60,9 @@ const getTrainerById = async (req, res, next) => {
     const [rows] = await db.query(
       `SELECT u.id, u.name, u.email, u.member_id as trainer_id, u.gym_id,
               COALESCE(tp.specialization, 'Hypertrophy & Strength') as specialization,
-              COALESCE(tp.experience_years, 5) as experience_years,
-              COALESCE(tp.bio, 'Experienced personal coach') as bio
+              COALESCE(tp.experience_years, 0) as experience_years,
+              COALESCE(tp.bio, '') as bio,
+              tp.rating
        FROM users u
        LEFT JOIN trainer_profiles tp ON u.id = tp.trainer_id
        WHERE UPPER(u.role) = 'TRAINER' AND (u.id = ? OR UPPER(u.member_id) = ?)`,
@@ -72,8 +74,8 @@ const getTrainerById = async (req, res, next) => {
       return res.json({
         data: {
           ...t,
-          title: 'Certified Master Trainer',
-          rating: 4.9,
+          title: t.specialization ? `${t.specialization} Coach` : 'Personal Trainer',
+          rating: t.rating ?? null,
         }
       });
     }

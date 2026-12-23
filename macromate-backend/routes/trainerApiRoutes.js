@@ -255,7 +255,10 @@ router.post('/allocations', protect, async (req, res, next) => {
     }
 
     // Derive target gym ID
-    const targetGymId = req.user?.gym_id || gym_id || clientUser.gym_id || trainerUser.gym_id || 'gym_default_001';
+    const targetGymId = req.user?.gym_id || gym_id || clientUser.gym_id || trainerUser.gym_id || null;
+    if (!targetGymId) {
+      return res.status(400).json({ message: 'Valid gym association is required for trainer allocation.' });
+    }
 
     // Verify both Client and Trainer are recruited in the same Gym
     if (!clientUser.gym_id || !trainerUser.gym_id || clientUser.gym_id !== trainerUser.gym_id) {
@@ -403,10 +406,10 @@ router.get('/trainer/history/:trainerId', protect, async (req, res, next) => {
     } else {
       if (pastAllocations.length > 0) {
         gymHistory.push({
-          gym_id: 'gym_former_001',
-          gym_name: 'Vyayamai Fitness Center (Former)',
+          gym_id: null,
+          gym_name: 'Former Gym Association',
           status: 'ENDED',
-          start_date: '2026-01-01',
+          start_date: null,
           end_date: 'Ended'
         });
       }

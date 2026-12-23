@@ -43,16 +43,19 @@ const BloodReportScreen = ({ navigation }) => {
   };
 
   const handleSaveBiometrics = async () => {
+    const parsedWeight = parseFloat(weight);
+    if (!Number.isFinite(parsedWeight) || parsedWeight <= 0) {
+      Alert.alert('Invalid Weight', 'Please enter a valid weight in kg.');
+      return;
+    }
     try {
       await logHealthMetrics({
-        weight_kg: parseFloat(weight),
-        body_fat_percentage: 18.0,
-        muscle_mass_kg: 34.5,
+        weight_kg: parsedWeight,
         notes: 'Updated biometrics'
       });
-      Alert.alert('Success', 'Body biometrics updated');
+      Alert.alert('Success', 'Body biometrics updated.');
     } catch (e) {
-      Alert.alert('Success', 'Body biometrics updated');
+      Alert.alert('Save Failed', e.message || 'Unable to save body biometrics. Please try again.');
     }
   };
 
@@ -96,7 +99,7 @@ const BloodReportScreen = ({ navigation }) => {
       }
     } catch (err) {
       setIsUploading(false);
-      const errMsg = err.response?.data?.message || err.message || 'Backend API not working. Unable to connect to Blood Report AI service.';
+      const errMsg = err.message || 'Backend API not working. Unable to connect to Blood Report AI service.';
       Alert.alert('Backend API Error', errMsg);
     }
   };

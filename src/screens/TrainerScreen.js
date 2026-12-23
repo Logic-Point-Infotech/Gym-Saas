@@ -122,7 +122,7 @@ const TrainerScreen = ({ navigation }) => {
       fetchData();
     } catch (err) {
       setIsAssigning(false);
-      Alert.alert('Assignment Error', err.response?.data?.message || err.message || 'Failed to assign trainer');
+      Alert.alert('Assignment Error', err.message || 'Failed to assign trainer');
     }
   };
 
@@ -145,7 +145,7 @@ const TrainerScreen = ({ navigation }) => {
       Alert.alert('Trainer Disconnected', 'You have been disconnected from your coach. You can now select another trainer from your gym.');
       fetchData();
     } catch (err) {
-      Alert.alert('Error', err.response?.data?.message || err.message || 'Failed to disconnect trainer');
+      Alert.alert('Error', err.message || 'Failed to disconnect trainer');
       fetchData();
     }
   };

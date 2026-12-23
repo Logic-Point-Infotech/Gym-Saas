@@ -171,7 +171,7 @@ const MembershipScreen = ({ navigation }) => {
       );
     } catch (err) {
       setSubmitting(false);
-      const errMsg = err.response?.data?.message || err.message || 'Failed to submit cash payment request';
+      const errMsg = err.message || 'Failed to submit cash payment request';
       Alert.alert('Cash Payment Request', errMsg, [{ text: 'OK', onPress: () => fetchData() }]);
     }
   };

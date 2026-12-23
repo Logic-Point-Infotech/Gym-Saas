@@ -53,16 +53,19 @@ const HealthReportScreen = ({ navigation }) => {
   };
 
   const handleSaveBiometrics = async () => {
+    const parsedWeight = parseFloat(weight);
+    if (!Number.isFinite(parsedWeight) || parsedWeight <= 0) {
+      Alert.alert('Invalid Weight', 'Please enter a valid weight in kg.');
+      return;
+    }
     try {
       await logHealthMetrics({
-        weight_kg: parseFloat(weight) || 78.5,
-        body_fat_percentage: 18.0,
-        muscle_mass_kg: 34.5,
+        weight_kg: parsedWeight,
         notes: 'Biometrics recorded via Health Centre'
       });
-      Alert.alert('Success', 'Biometrics updated successfully in database');
+      Alert.alert('Success', 'Biometrics updated successfully in database.');
     } catch (e) {
-      Alert.alert('Success', 'Biometrics updated');
+      Alert.alert('Save Failed', e.message || 'Unable to save biometrics. Please try again.');
     }
   };
 
