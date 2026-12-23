@@ -21,7 +21,7 @@ const getDietPlan = async (req, res, next) => {
               u_t.name as trainer_name, u_t.email as trainer_email
        FROM diet_plans dp
        LEFT JOIN users u_t ON dp.trainer_id = u_t.id
-       WHERE dp.client_id = ?
+       WHERE dp.client_id = ? AND COALESCE(dp.is_active, TRUE) = TRUE
        ORDER BY dp.id DESC LIMIT 1`,
       [userId]
     );
@@ -36,10 +36,7 @@ const getDietPlan = async (req, res, next) => {
       } catch (e) {
         schedule = [];
       }
-
-      if (!Array.isArray(schedule) || schedule.length === 0) {
-        schedule = DEFAULT_MEAL_SCHEDULE;
-      }
+      if (!Array.isArray(schedule)) schedule = [];
 
       const payload = {
         ...plan,
@@ -92,7 +89,7 @@ const getDietPlanForClient = async (req, res, next) => {
               u_t.name as trainer_name, u_t.email as trainer_email
        FROM diet_plans dp
        LEFT JOIN users u_t ON dp.trainer_id = u_t.id
-       WHERE dp.client_id = ?
+       WHERE dp.client_id = ? AND COALESCE(dp.is_active, TRUE) = TRUE
        ORDER BY dp.id DESC LIMIT 1`,
       [targetClientId]
     ).catch(e => {
@@ -110,10 +107,7 @@ const getDietPlanForClient = async (req, res, next) => {
       } catch (e) {
         schedule = [];
       }
-
-      if (!Array.isArray(schedule) || schedule.length === 0) {
-        schedule = DEFAULT_MEAL_SCHEDULE;
-      }
+      if (!Array.isArray(schedule)) schedule = [];
 
       const payload = {
         ...plan,
@@ -178,31 +172,59 @@ const publishDietPlan = async (req, res, next) => {
       if (b.snacks) finalSchedule.push({ meal_type: 'Evening Snack', time_slot: '5:30 PM', target_calories: 250, items: Array.isArray(b.snacks) ? b.snacks : [b.snacks] });
     }
 
-    if (finalSchedule.length === 0) {
-      finalSchedule = DEFAULT_MEAL_SCHEDULE;
+    const validSchedule = finalSchedule
+      .map((m) => ({
+        meal_type: (m.meal_type || 'Meal').toString().trim(),
+        time_slot: (m.time_slot || '').toString().trim(),
+        target_calories: parseInt(m.target_calories, 10) || 0,
+        items: Array.isArray(m.items)
+          ? m.items.map(i => String(i || '').trim()).filter(Boolean)
+          : (typeof m.items === 'string' ? m.items.split(',').map(i => i.trim()).filter(Boolean) : []),
+      }))
+      .filter(m => m.items.length > 0);
+
+    if (validSchedule.length === 0) {
+      return res.status(400).json({
+        message: 'Add at least one meal with food items before publishing the diet plan.'
+      });
     }
 
+    // Deactivate previous active diet plans for this client
+    await db.query(
+      'UPDATE diet_plans SET is_active = FALSE WHERE client_id = ? AND COALESCE(is_active, TRUE) = TRUE',
+      [targetClientId]
+    );
+
+    const planTitle = (title || 'Custom Nutrition & Diet Plan').toString().trim();
+    const cal = parseInt(daily_calories, 10) || 0;
+    const prot = parseFloat(daily_protein) || 0;
+    const carbs = parseFloat(daily_carbs) || 0;
+    const fat = parseFloat(daily_fat) || 0;
+
     const [result] = await db.query(
-      `INSERT INTO diet_plans (trainer_id, client_id, title, daily_calories, daily_protein, daily_carbs, daily_fat, meals_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+      `INSERT INTO diet_plans (trainer_id, client_id, title, daily_calories, daily_protein, daily_carbs, daily_fat, meals_json, is_active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, TRUE, NOW(), NOW())
        RETURNING id`,
-      [
-        trainerId,
-        targetClientId,
-        title || 'Custom Diet & Nutrition Guidelines',
-        parseInt(daily_calories) || 2200,
-        parseFloat(daily_protein) || 150,
-        parseFloat(daily_carbs) || 220,
-        parseFloat(daily_fat) || 65,
-        JSON.stringify(finalSchedule)
-      ]
+      [trainerId, targetClientId, planTitle, cal, prot, carbs, fat, JSON.stringify(validSchedule)]
     );
 
     const insertedPlanId = (result && result.length > 0) ? result[0].id : (result.insertId || Date.now());
 
     return res.status(201).json({
       message: 'Diet plan assigned and published successfully!',
-      plan_id: insertedPlanId
+      plan_id: insertedPlanId,
+      data: {
+        id: insertedPlanId,
+        client_id: targetClientId,
+        trainer_id: trainerId,
+        title: planTitle,
+        daily_calories: cal,
+        daily_protein: prot,
+        daily_carbs: carbs,
+        daily_fat: fat,
+        meal_schedule: validSchedule,
+        meals: validSchedule,
+      }
     });
   } catch (err) {
     console.error(`[publishDietPlan Error] ${err.message}`);

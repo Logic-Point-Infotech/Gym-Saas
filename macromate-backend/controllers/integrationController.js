@@ -317,12 +317,37 @@ const disassociateMemberIntegration = async (req, res, next) => {
     }
 
     try {
+      // Find all clients linked to this trainer (if a trainer is leaving) so we can notify them
+      let affectedClients = [];
+      if (userRole === 'TRAINER') {
+        const [linked] = await connection.query(
+          'SELECT DISTINCT client_id FROM trainer_allocations WHERE trainer_id = ? AND is_active = TRUE',
+          [user.id]
+        );
+        affectedClients = (linked || []).map(r => r.client_id).filter(Boolean);
+      }
+
       await connection.query(
         `UPDATE trainer_allocations
          SET is_active = FALSE, unallocated_at = NOW()
          WHERE (client_id = ? OR trainer_id = ?) AND is_active = TRUE`,
         [user.id, user.id]
       );
+
+      for (const affectedClientId of affectedClients) {
+        const notifId = 'notif_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+        await connection.query(
+          `INSERT INTO notifications (id, user_id, title, message, type, sent_by_id, is_read, created_at)
+           VALUES (?, ?, ?, ?, 'trainer_left_gym', ?, FALSE, NOW())`,
+          [
+            notifId,
+            affectedClientId,
+            'Trainer Left Your Gym',
+            `${user.name} is no longer with your gym. Please visit the Trainer tab to choose a new personal coach.`,
+            req.integration?.admin_id || user.id,
+          ]
+        ).catch(() => {});
+      }
     } catch (allocErr) {
       console.warn(`[Trainer Allocation Deactivation Warning] ${allocErr.message}`);
     }

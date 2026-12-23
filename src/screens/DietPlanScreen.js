@@ -1,5 +1,6 @@
 // src/screens/DietPlanScreen.js
 import React, { useState, useEffect, useContext, useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
@@ -37,7 +38,7 @@ const DietPlanScreen = ({ navigation }) => {
         getProfile().catch(() => null)
       ]);
 
-      const planObj = res?.data || res;
+      const planObj = res?.data || (res?.id ? res : null);
       if (planObj && typeof planObj === 'object') {
         const scheduleList = planObj.meals || planObj.meal_schedule || planObj.meals_json || [];
         const parsedMeals = Array.isArray(scheduleList)
@@ -47,6 +48,8 @@ const DietPlanScreen = ({ navigation }) => {
           ...planObj,
           meals: Array.isArray(parsedMeals) ? parsedMeals : []
         });
+      } else {
+        setDietPlan(null);
       }
 
       setMembership(mem);
@@ -59,9 +62,11 @@ const DietPlanScreen = ({ navigation }) => {
     }
   };
 
-  useEffect(() => {
-    fetchData();
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      fetchData();
+    }, [])
+  );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);

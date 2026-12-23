@@ -1,5 +1,6 @@
 // src/screens/WorkoutScreen.js
 import React, { useState, useEffect, useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, RefreshControl } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
@@ -108,13 +109,13 @@ const WorkoutScreen = ({ navigation }) => {
         getProfile().catch(() => null)
       ]);
 
-      const planObj = planData?.data || planData;
+      const planObj = planData?.data || (planData?.id ? planData : null);
       setPlan(planObj);
       setHistory(historyData || []);
       setMembership(mem);
       setProfile(prof);
 
-      if (planObj && planObj.days && planObj.days.length > 0) {
+      if (planObj && Array.isArray(planObj.days) && planObj.days.length > 0) {
         setActiveTab('trainer');
       } else {
         setActiveTab('suggested');
@@ -127,7 +128,11 @@ const WorkoutScreen = ({ navigation }) => {
     }
   };
 
-  useEffect(() => { fetchData(); }, []);
+  useFocusEffect(
+    useCallback(() => {
+      fetchData();
+    }, [])
+  );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);

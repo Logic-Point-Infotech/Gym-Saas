@@ -40,11 +40,17 @@ const getMessages = async (req, res, next) => {
 };
 
 const getConversation = async (req, res, next) => {
-  const user1 = req.query.user1 || (req.user ? req.user.id : null);
+  const currentUserId = req.user ? req.user.id : null;
+  const user1 = req.query.user1 || currentUserId;
   const user2 = req.query.user2;
 
   if (!user1 || !user2) {
     return res.status(400).json({ message: 'user1 and user2 parameters are required' });
+  }
+
+  const isAdmin = (req.user?.role || '').toUpperCase() === 'ADMIN';
+  if (!isAdmin && currentUserId !== user1 && currentUserId !== user2) {
+    return res.status(403).json({ message: 'Forbidden: cannot read another user conversation' });
   }
 
   try {
@@ -81,6 +87,23 @@ const sendMessage = async (req, res, next) => {
   }
 
   try {
+    // Only allow messaging between actively linked trainer & client (or admin)
+    const isAdmin = (req.user?.role || '').toUpperCase() === 'ADMIN';
+    if (!isAdmin) {
+      const [alloc] = await db.query(
+        `SELECT id FROM trainer_allocations
+         WHERE is_active = TRUE
+           AND ((trainer_id = ? AND client_id = ?) OR (trainer_id = ? AND client_id = ?))
+         LIMIT 1`,
+        [currentUserId, receiver_id, receiver_id, currentUserId]
+      );
+      if (!alloc || alloc.length === 0) {
+        return res.status(403).json({
+          message: 'Messaging unavailable: you are not actively linked with this user.'
+        });
+      }
+    }
+
     const cleanMessage = message.trim();
 
     const [result] = await db.query(

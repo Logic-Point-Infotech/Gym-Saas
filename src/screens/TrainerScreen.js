@@ -1,5 +1,6 @@
 // src/screens/TrainerScreen.js
 import React, { useState, useEffect, useContext, useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert, Modal, RefreshControl } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
@@ -54,6 +55,7 @@ const TrainerScreen = ({ navigation }) => {
         }
       } else {
         setAssignedTrainer(null);
+        setMessages([]);
       }
 
       // Fetch gym-scoped trainers for discovery if unassigned
@@ -71,9 +73,11 @@ const TrainerScreen = ({ navigation }) => {
     }
   }, [clientId, user?.gym_id]);
 
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  useFocusEffect(
+    useCallback(() => {
+      fetchData();
+    }, [fetchData])
+  );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);

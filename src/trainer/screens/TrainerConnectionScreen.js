@@ -1,5 +1,5 @@
 // src/trainer/screens/TrainerConnectionScreen.js
-import React, { useState, useEffect, useContext } from 'react';
+import React, { useState, useEffect, useContext, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,11 +9,35 @@ import {
   TextInput,
   ActivityIndicator,
   Alert,
+  RefreshControl,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { colors } from '../theme/colors';
 import { AuthContext } from '../../context/AuthContext';
 import client from '../../api/client';
+
+const createEmptyExercise = () => ({
+  id: `ex_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+  name: '',
+  sets: '3',
+  reps: '10-12 reps',
+  instructions: '',
+});
+
+const createEmptyDay = (index = 0) => ({
+  id: `day_${Date.now()}_${index}`,
+  day_name: `Day ${index + 1}`,
+  focus: '',
+  exercises: [createEmptyExercise()],
+});
+
+const createEmptyMeal = (type = 'Breakfast', time = '8:30 AM') => ({
+  id: `meal_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+  meal_type: type,
+  time_slot: time,
+  target_calories: '450',
+  itemsText: '',
+});
 
 const TrainerConnectionScreen = () => {
   const { user } = useContext(AuthContext);
@@ -24,126 +48,348 @@ const TrainerConnectionScreen = () => {
   const [selectedClient, setSelectedClient] = useState(null);
   const [activeSection, setActiveSection] = useState('Chat');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Chat State
   const [messages, setMessages] = useState([]);
   const [inputMsg, setInputMsg] = useState('');
+  const [sendingMsg, setSendingMsg] = useState(false);
 
-  // Workout Assignment State
-  const [workoutTitle, setWorkoutTitle] = useState('Hypertrophy Split Phase 1');
-  const [workoutDesc, setWorkoutDesc] = useState('4-Day Split focused on Progressive Overload');
+  // Assigned Plan View State
+  const [assignedWorkout, setAssignedWorkout] = useState(null);
+  const [assignedDiet, setAssignedDiet] = useState(null);
+  const [loadingPlans, setLoadingPlans] = useState(false);
+
+  // Custom Workout Builder State
+  const [workoutTitle, setWorkoutTitle] = useState('');
+  const [workoutDesc, setWorkoutDesc] = useState('');
+  const [workoutDays, setWorkoutDays] = useState([createEmptyDay(0)]);
   const [assigningWorkout, setAssigningWorkout] = useState(false);
 
-  // Diet Assignment State
+  // Custom Diet Builder State
+  const [dietTitle, setDietTitle] = useState('');
   const [dietCalories, setDietCalories] = useState('2200');
-  const [dietProtein, setDietProtein] = useState('165');
+  const [dietProtein, setDietProtein] = useState('150');
+  const [dietCarbs, setDietCarbs] = useState('220');
+  const [dietFat, setDietFat] = useState('65');
+  const [dietMeals, setDietMeals] = useState([
+    createEmptyMeal('Breakfast', '8:30 AM'),
+    createEmptyMeal('Lunch', '1:30 PM'),
+    createEmptyMeal('Dinner', '8:30 PM'),
+  ]);
   const [assigningDiet, setAssigningDiet] = useState(false);
 
   // Appointment State
   const [appointments, setAppointments] = useState([]);
 
-  const fetchAssignedClients = async () => {
+  const fetchAssignedClients = useCallback(async () => {
     if (!trainerId || !isRecruited) {
+      setClients([]);
+      setSelectedClient(null);
       setLoading(false);
+      setRefreshing(false);
       return;
     }
     try {
-      setLoading(true);
       const res = await client.get(`/allocations/trainer/${trainerId}`);
-      const list = res.data?.data || [];
+      const list = Array.isArray(res.data?.data) ? res.data.data : [];
       setClients(list);
-      if (list.length > 0) {
-        setSelectedClient(list[0]);
-      }
+      setSelectedClient((prev) => {
+        if (prev && list.some((c) => c.id === prev.id)) {
+          return list.find((c) => c.id === prev.id);
+        }
+        return list.length > 0 ? list[0] : null;
+      });
     } catch (err) {
       console.warn('[TrainerConnection Fetch Error]', err.message);
       setClients([]);
+      setSelectedClient(null);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, [trainerId, isRecruited]);
 
-  const fetchMessagesForClient = async (clientId) => {
-    if (!clientId) return;
+  const fetchClientWorkspaceData = useCallback(async (clientId) => {
+    if (!clientId) {
+      setMessages([]);
+      setAssignedWorkout(null);
+      setAssignedDiet(null);
+      return;
+    }
+    setLoadingPlans(true);
     try {
-      const res = await client.get(`/messages/${clientId}`);
-      if (res && res.data && res.data.data) {
-        setMessages(res.data.data);
-      }
-    } catch (err) {
-      console.warn('[Fetch Messages Warning]', err.message);
-    }
-  };
+      const [msgRes, workoutRes, dietRes] = await Promise.all([
+        client.get(`/messages/${clientId}`).catch(() => null),
+        client.get(`/workout/client/${clientId}`).catch(() => null),
+        client.get(`/diet/client/${clientId}`).catch(() => null),
+      ]);
 
-  const fetchAppointments = async () => {
+      setMessages(Array.isArray(msgRes?.data?.data) ? msgRes.data.data : []);
+
+      const wPlan = workoutRes?.data?.data || null;
+      setAssignedWorkout(wPlan);
+
+      const dPlan = dietRes?.data?.data || null;
+      setAssignedDiet(dPlan);
+    } catch (err) {
+      console.warn('[Fetch Client Workspace Warning]', err.message);
+    } finally {
+      setLoadingPlans(false);
+    }
+  }, []);
+
+  const fetchAppointments = useCallback(async () => {
     if (!isRecruited) return;
     try {
       const res = await client.get('/appointments');
-      if (res && res.data && res.data.data) {
-        setAppointments(res.data.data);
-      }
+      setAppointments(Array.isArray(res?.data?.data) ? res.data.data : []);
     } catch (err) {
       console.warn('[Fetch Appointments Warning]', err.message);
     }
-  };
+  }, [isRecruited]);
 
   useEffect(() => {
     fetchAssignedClients();
     fetchAppointments();
-  }, [trainerId, isRecruited]);
+  }, [fetchAssignedClients, fetchAppointments]);
 
   useEffect(() => {
-    if (selectedClient?.id) {
-      fetchMessagesForClient(selectedClient.id);
-    }
-  }, [selectedClient]);
+    fetchClientWorkspaceData(selectedClient?.id);
+  }, [selectedClient?.id, fetchClientWorkspaceData]);
 
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchAssignedClients();
+    if (selectedClient?.id) {
+      fetchClientWorkspaceData(selectedClient.id);
+    }
+    fetchAppointments();
+  }, [fetchAssignedClients, fetchClientWorkspaceData, fetchAppointments, selectedClient?.id]);
+
+  // --- CHAT ---
   const handleSendMessage = async () => {
-    if (!inputMsg.trim() || !selectedClient?.id) return;
+    if (!inputMsg.trim() || !selectedClient?.id || sendingMsg) return;
     const textToSend = inputMsg.trim();
-    setInputMsg('');
+    setSendingMsg(true);
 
     try {
       await client.post('/messages/send', {
         receiver_id: selectedClient.id,
-        message: textToSend
+        message: textToSend,
       });
-      fetchMessagesForClient(selectedClient.id);
+      setInputMsg('');
+      const msgRes = await client.get(`/messages/${selectedClient.id}`).catch(() => null);
+      if (Array.isArray(msgRes?.data?.data)) {
+        setMessages(msgRes.data.data);
+      }
     } catch (err) {
-      Alert.alert('Message Sent', 'Message delivered to client.');
+      Alert.alert('Message Failed', err.message || 'Could not deliver message to client.');
+    } finally {
+      setSendingMsg(false);
     }
   };
 
+  // --- WORKOUT BUILDER HELPERS ---
+  const updateDayField = (dayIdx, field, value) => {
+    setWorkoutDays((prev) =>
+      prev.map((d, i) => (i === dayIdx ? { ...d, [field]: value } : d))
+    );
+  };
+
+  const addDay = () => {
+    setWorkoutDays((prev) => [...prev, createEmptyDay(prev.length)]);
+  };
+
+  const removeDay = (dayIdx) => {
+    if (workoutDays.length === 1) {
+      Alert.alert('Cannot Remove', 'A workout plan needs at least one day.');
+      return;
+    }
+    setWorkoutDays((prev) => prev.filter((_, i) => i !== dayIdx));
+  };
+
+  const updateExerciseField = (dayIdx, exIdx, field, value) => {
+    setWorkoutDays((prev) =>
+      prev.map((d, i) => {
+        if (i !== dayIdx) return d;
+        return {
+          ...d,
+          exercises: d.exercises.map((ex, j) => (j === exIdx ? { ...ex, [field]: value } : ex)),
+        };
+      })
+    );
+  };
+
+  const addExercise = (dayIdx) => {
+    setWorkoutDays((prev) =>
+      prev.map((d, i) =>
+        i === dayIdx ? { ...d, exercises: [...d.exercises, createEmptyExercise()] } : d
+      )
+    );
+  };
+
+  const removeExercise = (dayIdx, exIdx) => {
+    setWorkoutDays((prev) =>
+      prev.map((d, i) => {
+        if (i !== dayIdx) return d;
+        if (d.exercises.length === 1) return d;
+        return { ...d, exercises: d.exercises.filter((_, j) => j !== exIdx) };
+      })
+    );
+  };
+
+  const loadAssignedWorkoutIntoEditor = () => {
+    if (!assignedWorkout || !Array.isArray(assignedWorkout.days) || assignedWorkout.days.length === 0) return;
+    setWorkoutTitle(assignedWorkout.title || assignedWorkout.name || '');
+    setWorkoutDesc(assignedWorkout.description || '');
+    setWorkoutDays(
+      assignedWorkout.days.map((d, i) => ({
+        id: d.id || `day_${i}`,
+        day_name: d.day_name || `Day ${i + 1}`,
+        focus: d.focus || '',
+        exercises: Array.isArray(d.exercises) && d.exercises.length > 0
+          ? d.exercises.map((ex, j) => ({
+              id: ex.id || `ex_${i}_${j}`,
+              name: ex.name || '',
+              sets: String(ex.sets || '3'),
+              reps: String(ex.reps || '10 reps'),
+              instructions: ex.instructions || '',
+            }))
+          : [createEmptyExercise()],
+      }))
+    );
+  };
+
   const handleAssignWorkout = async () => {
-    if (!selectedClient) return;
+    if (!selectedClient || assigningWorkout) return;
+
+    const cleanedDays = workoutDays
+      .map((d) => ({
+        day_name: d.day_name.trim() || 'Training Day',
+        focus: d.focus.trim() || 'Custom Focus',
+        exercises: d.exercises
+          .filter((ex) => ex.name.trim().length > 0)
+          .map((ex) => ({
+            id: ex.id,
+            name: ex.name.trim(),
+            sets: ex.sets.trim() || '3',
+            reps: ex.reps.trim() || '10 reps',
+            instructions: ex.instructions.trim(),
+          })),
+      }))
+      .filter((d) => d.exercises.length > 0);
+
+    if (cleanedDays.length === 0) {
+      Alert.alert('Missing Exercises', 'Please add at least one workout day with at least one named exercise.');
+      return;
+    }
+
     setAssigningWorkout(true);
     try {
-      await client.post('/workout/publish', {
+      const res = await client.post('/workout/publish', {
         client_id: selectedClient.id,
-        title: workoutTitle,
-        description: workoutDesc
+        title: workoutTitle.trim() || 'Custom Workout Routine',
+        description: workoutDesc.trim() || 'Assigned by Personal Trainer',
+        days: cleanedDays,
       });
-      Alert.alert('Workout Routine Assigned ✨', `Assigned "${workoutTitle}" to ${selectedClient.name || 'Client'}.`);
+      const published = res?.data?.data || {
+        title: workoutTitle.trim() || 'Custom Workout Routine',
+        description: workoutDesc.trim() || 'Assigned by Personal Trainer',
+        days: cleanedDays,
+      };
+      setAssignedWorkout(published);
+      Alert.alert('Workout Published ✨', `Assigned "${published.title}" (${cleanedDays.length} day(s)) to ${selectedClient.name || 'Client'}.`);
     } catch (err) {
-      Alert.alert('Workout Assigned', `Assigned "${workoutTitle}" to ${selectedClient?.name || 'Client'}.`);
+      Alert.alert('Publish Failed', err.message || 'Unable to publish custom workout plan.');
     } finally {
       setAssigningWorkout(false);
     }
   };
 
+  // --- DIET BUILDER HELPERS ---
+  const updateMealField = (mealIdx, field, value) => {
+    setDietMeals((prev) =>
+      prev.map((m, i) => (i === mealIdx ? { ...m, [field]: value } : m))
+    );
+  };
+
+  const addMeal = () => {
+    setDietMeals((prev) => [...prev, createEmptyMeal(`Meal ${prev.length + 1}`, '12:00 PM')]);
+  };
+
+  const removeMeal = (mealIdx) => {
+    if (dietMeals.length === 1) {
+      Alert.alert('Cannot Remove', 'A diet plan needs at least one meal.');
+      return;
+    }
+    setDietMeals((prev) => prev.filter((_, i) => i !== mealIdx));
+  };
+
+  const loadAssignedDietIntoEditor = () => {
+    if (!assignedDiet) return;
+    setDietTitle(assignedDiet.title || '');
+    setDietCalories(String(assignedDiet.daily_calories ?? '2200'));
+    setDietProtein(String(assignedDiet.daily_protein ?? '150'));
+    setDietCarbs(String(assignedDiet.daily_carbs ?? '220'));
+    setDietFat(String(assignedDiet.daily_fat ?? '65'));
+    const meals = assignedDiet.meals || assignedDiet.meal_schedule || [];
+    if (Array.isArray(meals) && meals.length > 0) {
+      setDietMeals(
+        meals.map((m, i) => ({
+          id: `meal_${i}_${Date.now()}`,
+          meal_type: m.meal_type || `Meal ${i + 1}`,
+          time_slot: m.time_slot || '',
+          target_calories: String(m.target_calories ?? ''),
+          itemsText: Array.isArray(m.items) ? m.items.join(', ') : String(m.items || ''),
+        }))
+      );
+    }
+  };
+
   const handleAssignDiet = async () => {
-    if (!selectedClient) return;
+    if (!selectedClient || assigningDiet) return;
+
+    const cleanedMeals = dietMeals
+      .map((m) => ({
+        meal_type: m.meal_type.trim() || 'Meal',
+        time_slot: m.time_slot.trim(),
+        target_calories: parseInt(m.target_calories, 10) || 0,
+        items: m.itemsText
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean),
+      }))
+      .filter((m) => m.items.length > 0);
+
+    if (cleanedMeals.length === 0) {
+      Alert.alert('Missing Meal Items', 'Please enter at least one meal with comma-separated food items.');
+      return;
+    }
+
     setAssigningDiet(true);
     try {
-      await client.post('/diet/publish', {
+      const res = await client.post('/diet/publish', {
         client_id: selectedClient.id,
-        title: 'Custom Nutrition & Diet Plan',
-        daily_calories: parseInt(dietCalories) || 2200,
-        daily_protein: parseInt(dietProtein) || 165
+        title: dietTitle.trim() || 'Custom Nutrition & Diet Plan',
+        daily_calories: parseInt(dietCalories, 10) || 0,
+        daily_protein: parseFloat(dietProtein) || 0,
+        daily_carbs: parseFloat(dietCarbs) || 0,
+        daily_fat: parseFloat(dietFat) || 0,
+        meal_schedule: cleanedMeals,
       });
-      Alert.alert('Diet Plan Assigned ✨', `Updated targets (${dietCalories} kcal, ${dietProtein}g protein) for ${selectedClient.name || 'Client'}.`);
+      const published = res?.data?.data || {
+        title: dietTitle.trim() || 'Custom Nutrition & Diet Plan',
+        daily_calories: parseInt(dietCalories, 10) || 0,
+        daily_protein: parseFloat(dietProtein) || 0,
+        daily_carbs: parseFloat(dietCarbs) || 0,
+        daily_fat: parseFloat(dietFat) || 0,
+        meals: cleanedMeals,
+      };
+      setAssignedDiet(published);
+      Alert.alert('Diet Plan Published ✨', `Assigned "${published.title}" to ${selectedClient.name || 'Client'}.`);
     } catch (err) {
-      Alert.alert('Diet Plan Assigned', `Updated targets for ${selectedClient?.name || 'Client'}.`);
+      Alert.alert('Publish Failed', err.message || 'Unable to publish custom diet plan.');
     } finally {
       setAssigningDiet(false);
     }
@@ -154,7 +400,7 @@ const TrainerConnectionScreen = () => {
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.headerTitle}>My Clients Workspace</Text>
-        <Text style={styles.headerSub}>Manage assigned gym athletes, workouts, and messaging</Text>
+        <Text style={styles.headerSub}>Manage assigned gym athletes, custom plans, and messaging</Text>
       </View>
 
       {!isRecruited ? (
@@ -172,17 +418,22 @@ const TrainerConnectionScreen = () => {
           <ActivityIndicator size="large" color={colors.accent} />
         </View>
       ) : clients.length === 0 ? (
-        <View style={styles.center}>
+        <ScrollView
+          contentContainerStyle={styles.center}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
+        >
           <Ionicons name="people-outline" size={48} color={colors.textMuted} />
           <Text style={styles.emptyTitle}>No Clients Assigned Yet</Text>
-          <Text style={styles.emptyText}>When a Gym Owner allocates clients to your profile, they will appear in this workspace.</Text>
-        </View>
+          <Text style={styles.emptyText}>
+            When clients from your gym select you or a Gym Owner assigns them, they will appear here. Pull down to refresh.
+          </Text>
+        </ScrollView>
       ) : (
         <View style={{ flex: 1 }}>
           {/* Horizontal Client Selector Bar */}
           <View style={styles.clientBar}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }}>
-              {clients.map(c => {
+              {clients.map((c) => {
                 const isSelected = selectedClient?.id === c.id;
                 return (
                   <TouchableOpacity
@@ -200,7 +451,7 @@ const TrainerConnectionScreen = () => {
 
           {/* Section Tabs */}
           <View style={styles.sectionTabs}>
-            {['Chat', 'Workouts', 'Diet', 'Appointments'].map(sec => (
+            {['Chat', 'Workouts', 'Diet', 'Appointments'].map((sec) => (
               <TouchableOpacity
                 key={sec}
                 style={[styles.sectionTab, activeSection === sec && styles.sectionTabActive]}
@@ -212,7 +463,11 @@ const TrainerConnectionScreen = () => {
           </View>
 
           {/* SECTION CONTENT */}
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }}>
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
+          >
             {activeSection === 'Chat' && (
               <View style={{ flex: 1 }}>
                 <View style={styles.chatBox}>
@@ -223,7 +478,7 @@ const TrainerConnectionScreen = () => {
                       const isMe = m.sender_id === trainerId;
                       return (
                         <View key={m.id || idx} style={[styles.msgBubble, isMe ? styles.msgMe : styles.msgOther]}>
-                          <Text style={[styles.msgText, isMe ? styles.msgTextMe : styles.msgTextOther]}>{m.message}</Text>
+                          <Text style={[styles.msgText, isMe ? styles.msgTextMe : styles.msgTextOther]}>{m.message || m.content}</Text>
                           <Text style={styles.msgTime}>{m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</Text>
                         </View>
                       );
@@ -231,7 +486,6 @@ const TrainerConnectionScreen = () => {
                   )}
                 </View>
 
-                {/* Input Bar */}
                 <View style={styles.inputRow}>
                   <TextInput
                     style={styles.msgInput}
@@ -240,44 +494,278 @@ const TrainerConnectionScreen = () => {
                     value={inputMsg}
                     onChangeText={setInputMsg}
                   />
-                  <TouchableOpacity style={styles.sendBtn} onPress={handleSendMessage}>
-                    <Ionicons name="send" size={18} color={colors.onAccent} />
+                  <TouchableOpacity style={[styles.sendBtn, sendingMsg && { opacity: 0.6 }]} onPress={handleSendMessage} disabled={sendingMsg}>
+                    {sendingMsg ? <ActivityIndicator size="small" color={colors.onAccent} /> : <Ionicons name="send" size={18} color={colors.onAccent} />}
                   </TouchableOpacity>
                 </View>
               </View>
             )}
 
             {activeSection === 'Workouts' && (
-              <View style={styles.card}>
-                <Text style={styles.cardTitle}>Assign Workout Routine</Text>
-                <Text style={styles.cardSub}>Create & assign custom split to {selectedClient?.name}</Text>
+              <View>
+                {/* Currently Assigned Workout Plan */}
+                <View style={[styles.card, { marginBottom: 16 }]}>
+                  <View style={styles.cardHeaderRow}>
+                    <Text style={styles.cardTitle}>Currently Assigned Workout</Text>
+                    {assignedWorkout?.days?.length > 0 && (
+                      <TouchableOpacity onPress={loadAssignedWorkoutIntoEditor}>
+                        <Text style={styles.linkText}>Load to Edit</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  {loadingPlans ? (
+                    <ActivityIndicator color={colors.accent} style={{ marginVertical: 12 }} />
+                  ) : assignedWorkout && Array.isArray(assignedWorkout.days) && assignedWorkout.days.length > 0 ? (
+                    <View style={{ marginTop: 8 }}>
+                      <Text style={styles.planTitle}>{assignedWorkout.title || assignedWorkout.name}</Text>
+                      {assignedWorkout.description ? <Text style={styles.planSub}>{assignedWorkout.description}</Text> : null}
+                      {assignedWorkout.days.map((d, dIdx) => (
+                        <View key={d.id || dIdx} style={styles.assignedDayBox}>
+                          <Text style={styles.assignedDayTitle}>{d.day_name} — {d.focus}</Text>
+                          {(d.exercises || []).map((ex, eIdx) => (
+                            <Text key={ex.id || eIdx} style={styles.assignedExText}>
+                              • {ex.name} ({ex.sets} × {ex.reps}){ex.instructions ? ` — ${ex.instructions}` : ''}
+                            </Text>
+                          ))}
+                        </View>
+                      ))}
+                    </View>
+                  ) : (
+                    <Text style={[styles.cardSub, { marginBottom: 0 }]}>No custom workout assigned to {selectedClient?.name} yet.</Text>
+                  )}
+                </View>
 
-                <Text style={styles.label}>Routine Title</Text>
-                <TextInput style={styles.input} value={workoutTitle} onChangeText={setWorkoutTitle} />
+                {/* Custom Workout Builder */}
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Build & Publish Custom Workout</Text>
+                  <Text style={styles.cardSub}>Create day-wise exercises for {selectedClient?.name}</Text>
 
-                <Text style={styles.label}>Routine Focus & Split</Text>
-                <TextInput style={styles.input} value={workoutDesc} onChangeText={setWorkoutDesc} multiline />
+                  <Text style={styles.label}>Routine Title</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="e.g., Push Pull Legs — Strength"
+                    placeholderTextColor={colors.textMuted}
+                    value={workoutTitle}
+                    onChangeText={setWorkoutTitle}
+                  />
 
-                <TouchableOpacity style={styles.actionBtn} onPress={handleAssignWorkout}>
-                  {assigningWorkout ? <ActivityIndicator color={colors.onAccent} /> : <Text style={styles.actionBtnText}>Publish Routine to Client</Text>}
-                </TouchableOpacity>
+                  <Text style={styles.label}>Focus / Notes</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="e.g., 4-day progressive overload"
+                    placeholderTextColor={colors.textMuted}
+                    value={workoutDesc}
+                    onChangeText={setWorkoutDesc}
+                  />
+
+                  {workoutDays.map((day, dIdx) => (
+                    <View key={day.id} style={styles.builderBox}>
+                      <View style={styles.cardHeaderRow}>
+                        <Text style={styles.builderTitle}>Day {dIdx + 1}</Text>
+                        <TouchableOpacity onPress={() => removeDay(dIdx)}>
+                          <Ionicons name="trash-outline" size={18} color="#FF5252" />
+                        </TouchableOpacity>
+                      </View>
+                      <TextInput
+                        style={styles.inputCompact}
+                        placeholder="Day Name (e.g., Monday)"
+                        placeholderTextColor={colors.textMuted}
+                        value={day.day_name}
+                        onChangeText={(v) => updateDayField(dIdx, 'day_name', v)}
+                      />
+                      <TextInput
+                        style={styles.inputCompact}
+                        placeholder="Muscle Focus (e.g., Chest & Triceps)"
+                        placeholderTextColor={colors.textMuted}
+                        value={day.focus}
+                        onChangeText={(v) => updateDayField(dIdx, 'focus', v)}
+                      />
+
+                      {day.exercises.map((ex, eIdx) => (
+                        <View key={ex.id} style={styles.exerciseBox}>
+                          <View style={styles.cardHeaderRow}>
+                            <Text style={styles.exIndex}>Exercise {eIdx + 1}</Text>
+                            {day.exercises.length > 1 && (
+                              <TouchableOpacity onPress={() => removeExercise(dIdx, eIdx)}>
+                                <Ionicons name="close-circle-outline" size={18} color="#FF5252" />
+                              </TouchableOpacity>
+                            )}
+                          </View>
+                          <TextInput
+                            style={styles.inputCompact}
+                            placeholder="Exercise Name (e.g., Bench Press)"
+                            placeholderTextColor={colors.textMuted}
+                            value={ex.name}
+                            onChangeText={(v) => updateExerciseField(dIdx, eIdx, 'name', v)}
+                          />
+                          <View style={styles.rowGap}>
+                            <TextInput
+                              style={[styles.inputCompact, { flex: 1 }]}
+                              placeholder="Sets (e.g., 4)"
+                              placeholderTextColor={colors.textMuted}
+                              value={ex.sets}
+                              onChangeText={(v) => updateExerciseField(dIdx, eIdx, 'sets', v)}
+                            />
+                            <TextInput
+                              style={[styles.inputCompact, { flex: 1.4 }]}
+                              placeholder="Reps (e.g., 8-10 reps)"
+                              placeholderTextColor={colors.textMuted}
+                              value={ex.reps}
+                              onChangeText={(v) => updateExerciseField(dIdx, eIdx, 'reps', v)}
+                            />
+                          </View>
+                          <TextInput
+                            style={styles.inputCompact}
+                            placeholder="Notes / Form cue (optional)"
+                            placeholderTextColor={colors.textMuted}
+                            value={ex.instructions}
+                            onChangeText={(v) => updateExerciseField(dIdx, eIdx, 'instructions', v)}
+                          />
+                        </View>
+                      ))}
+
+                      <TouchableOpacity style={styles.addMiniBtn} onPress={() => addExercise(dIdx)}>
+                        <Ionicons name="add" size={16} color={colors.accent} />
+                        <Text style={styles.addMiniText}>Add Exercise</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+
+                  <TouchableOpacity style={styles.addOutlineBtn} onPress={addDay}>
+                    <Ionicons name="add-circle-outline" size={18} color={colors.accent} />
+                    <Text style={styles.addMiniText}>Add Another Day</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity style={[styles.actionBtn, assigningWorkout && { opacity: 0.6 }]} onPress={handleAssignWorkout} disabled={assigningWorkout}>
+                    {assigningWorkout ? <ActivityIndicator color={colors.onAccent} /> : <Text style={styles.actionBtnText}>Publish Custom Workout to Client</Text>}
+                  </TouchableOpacity>
+                </View>
               </View>
             )}
 
             {activeSection === 'Diet' && (
-              <View style={styles.card}>
-                <Text style={styles.cardTitle}>Assign Nutrition Targets</Text>
-                <Text style={styles.cardSub}>Set daily calorie and macro goals for {selectedClient?.name}</Text>
+              <View>
+                {/* Currently Assigned Diet Plan */}
+                <View style={[styles.card, { marginBottom: 16 }]}>
+                  <View style={styles.cardHeaderRow}>
+                    <Text style={styles.cardTitle}>Currently Assigned Diet Plan</Text>
+                    {assignedDiet && (
+                      <TouchableOpacity onPress={loadAssignedDietIntoEditor}>
+                        <Text style={styles.linkText}>Load to Edit</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  {loadingPlans ? (
+                    <ActivityIndicator color={colors.accent} style={{ marginVertical: 12 }} />
+                  ) : assignedDiet && (assignedDiet.meals?.length > 0 || assignedDiet.meal_schedule?.length > 0) ? (
+                    <View style={{ marginTop: 8 }}>
+                      <Text style={styles.planTitle}>{assignedDiet.title}</Text>
+                      <Text style={styles.planSub}>
+                        {assignedDiet.daily_calories} kcal · P: {assignedDiet.daily_protein}g · C: {assignedDiet.daily_carbs}g · F: {assignedDiet.daily_fat}g
+                      </Text>
+                      {(assignedDiet.meals || assignedDiet.meal_schedule || []).map((m, idx) => (
+                        <View key={idx} style={styles.assignedDayBox}>
+                          <Text style={styles.assignedDayTitle}>
+                            {m.meal_type}{m.time_slot ? ` (${m.time_slot})` : ''}{m.target_calories ? ` · ${m.target_calories} kcal` : ''}
+                          </Text>
+                          <Text style={styles.assignedExText}>
+                            {Array.isArray(m.items) ? m.items.join(', ') : String(m.items || '')}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : (
+                    <Text style={[styles.cardSub, { marginBottom: 0 }]}>No custom diet plan assigned to {selectedClient?.name} yet.</Text>
+                  )}
+                </View>
 
-                <Text style={styles.label}>Daily Calorie Target (kcal)</Text>
-                <TextInput style={styles.input} value={dietCalories} onChangeText={setDietCalories} keyboardType="numeric" />
+                {/* Custom Diet Builder */}
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Build & Publish Custom Diet Plan</Text>
+                  <Text style={styles.cardSub}>Set exact daily macros and meals for {selectedClient?.name}</Text>
 
-                <Text style={styles.label}>Daily Protein Target (g)</Text>
-                <TextInput style={styles.input} value={dietProtein} onChangeText={setDietProtein} keyboardType="numeric" />
+                  <Text style={styles.label}>Plan Title</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="e.g., High Protein Lean Bulk"
+                    placeholderTextColor={colors.textMuted}
+                    value={dietTitle}
+                    onChangeText={setDietTitle}
+                  />
 
-                <TouchableOpacity style={styles.actionBtn} onPress={handleAssignDiet}>
-                  {assigningDiet ? <ActivityIndicator color={colors.onAccent} /> : <Text style={styles.actionBtnText}>Save & Assign Diet Plan</Text>}
-                </TouchableOpacity>
+                  <View style={styles.rowGap}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.label}>Calories</Text>
+                      <TextInput style={styles.input} value={dietCalories} onChangeText={setDietCalories} keyboardType="numeric" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.label}>Protein (g)</Text>
+                      <TextInput style={styles.input} value={dietProtein} onChangeText={setDietProtein} keyboardType="numeric" />
+                    </View>
+                  </View>
+                  <View style={styles.rowGap}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.label}>Carbs (g)</Text>
+                      <TextInput style={styles.input} value={dietCarbs} onChangeText={setDietCarbs} keyboardType="numeric" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.label}>Fat (g)</Text>
+                      <TextInput style={styles.input} value={dietFat} onChangeText={setDietFat} keyboardType="numeric" />
+                    </View>
+                  </View>
+
+                  {dietMeals.map((meal, mIdx) => (
+                    <View key={meal.id} style={styles.builderBox}>
+                      <View style={styles.cardHeaderRow}>
+                        <Text style={styles.builderTitle}>Meal {mIdx + 1}</Text>
+                        <TouchableOpacity onPress={() => removeMeal(mIdx)}>
+                          <Ionicons name="trash-outline" size={18} color="#FF5252" />
+                        </TouchableOpacity>
+                      </View>
+                      <View style={styles.rowGap}>
+                        <TextInput
+                          style={[styles.inputCompact, { flex: 1.2 }]}
+                          placeholder="Meal Type (Breakfast)"
+                          placeholderTextColor={colors.textMuted}
+                          value={meal.meal_type}
+                          onChangeText={(v) => updateMealField(mIdx, 'meal_type', v)}
+                        />
+                        <TextInput
+                          style={[styles.inputCompact, { flex: 1 }]}
+                          placeholder="Time (8:30 AM)"
+                          placeholderTextColor={colors.textMuted}
+                          value={meal.time_slot}
+                          onChangeText={(v) => updateMealField(mIdx, 'time_slot', v)}
+                        />
+                      </View>
+                      <TextInput
+                        style={styles.inputCompact}
+                        placeholder="Target Calories (e.g., 450)"
+                        placeholderTextColor={colors.textMuted}
+                        keyboardType="numeric"
+                        value={meal.target_calories}
+                        onChangeText={(v) => updateMealField(mIdx, 'target_calories', v)}
+                      />
+                      <TextInput
+                        style={[styles.inputCompact, { minHeight: 54, textAlignVertical: 'top', paddingTop: 10 }]}
+                        placeholder="Food items separated by commas (e.g., 3 Eggs, 2 Toast, Black Coffee)"
+                        placeholderTextColor={colors.textMuted}
+                        multiline
+                        value={meal.itemsText}
+                        onChangeText={(v) => updateMealField(mIdx, 'itemsText', v)}
+                      />
+                    </View>
+                  ))}
+
+                  <TouchableOpacity style={styles.addOutlineBtn} onPress={addMeal}>
+                    <Ionicons name="add-circle-outline" size={18} color={colors.accent} />
+                    <Text style={styles.addMiniText}>Add Another Meal</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity style={[styles.actionBtn, assigningDiet && { opacity: 0.6 }]} onPress={handleAssignDiet} disabled={assigningDiet}>
+                    {assigningDiet ? <ActivityIndicator color={colors.onAccent} /> : <Text style={styles.actionBtnText}>Publish Custom Diet Plan</Text>}
+                  </TouchableOpacity>
+                </View>
               </View>
             )}
 
@@ -292,7 +780,9 @@ const TrainerConnectionScreen = () => {
                       <Ionicons name="calendar-outline" size={22} color={colors.accent} />
                       <View style={{ flex: 1, marginLeft: 10 }}>
                         <Text style={{ fontSize: 14, fontWeight: 'bold', color: colors.heading }}>{apt.title || 'Session'}</Text>
-                        <Text style={{ fontSize: 12, color: colors.textSecondary }}>{new Date(apt.scheduled_at).toLocaleString()}</Text>
+                        <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                          {apt.scheduled_at ? new Date(apt.scheduled_at).toLocaleString() : `${apt.appointment_date || ''} ${apt.appointment_time || ''}`}
+                        </Text>
                       </View>
                     </View>
                   ))
@@ -311,7 +801,7 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: 16, marginBottom: 12 },
   headerTitle: { fontSize: 22, fontWeight: 'bold', color: colors.heading },
   headerSub: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
+  center: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
   lockIconBox: { width: 72, height: 72, borderRadius: 36, borderWidth: 1, justifyContent: 'center', alignItems: 'center', marginBottom: 14 },
   lockedTitle: { fontSize: 18, fontWeight: 'bold', color: colors.heading, textAlign: 'center', marginBottom: 6 },
   lockedSub: { fontSize: 13, color: colors.textSecondary, textAlign: 'center', lineHeight: 18, paddingHorizontal: 10 },
@@ -339,14 +829,30 @@ const styles = StyleSheet.create({
   inputRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   msgInput: { flex: 1, height: 46, backgroundColor: colors.surface, borderRadius: 12, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 14, color: colors.heading },
   sendBtn: { width: 46, height: 46, borderRadius: 12, backgroundColor: colors.accent, justifyContent: 'center', alignItems: 'center' },
-  card: { backgroundColor: colors.surface, padding: 18, borderRadius: 20, borderWidth: 1, borderColor: colors.border },
-  cardTitle: { fontSize: 17, fontWeight: 'bold', color: colors.heading },
-  cardSub: { fontSize: 12, color: colors.textSecondary, marginTop: 4, marginBottom: 16 },
-  label: { fontSize: 12, fontWeight: 'bold', color: colors.textSecondary, marginBottom: 6 },
-  input: { height: 48, backgroundColor: colors.background, borderRadius: 10, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, color: colors.heading, marginBottom: 14 },
-  actionBtn: { height: 48, borderRadius: 12, backgroundColor: colors.accent, justifyContent: 'center', alignItems: 'center', marginTop: 10 },
+  card: { backgroundColor: colors.surface, padding: 16, borderRadius: 20, borderWidth: 1, borderColor: colors.border },
+  cardHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
+  cardTitle: { fontSize: 16, fontWeight: 'bold', color: colors.heading },
+  cardSub: { fontSize: 12, color: colors.textSecondary, marginTop: 2, marginBottom: 12 },
+  linkText: { fontSize: 12, fontWeight: 'bold', color: colors.accent },
+  planTitle: { fontSize: 15, fontWeight: 'bold', color: colors.accent },
+  planSub: { fontSize: 12, color: colors.textSecondary, marginTop: 2, marginBottom: 8 },
+  assignedDayBox: { backgroundColor: colors.background, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.border, marginTop: 6 },
+  assignedDayTitle: { fontSize: 12, fontWeight: 'bold', color: colors.heading, marginBottom: 4 },
+  assignedExText: { fontSize: 12, color: colors.textSecondary, lineHeight: 18 },
+  label: { fontSize: 12, fontWeight: 'bold', color: colors.textSecondary, marginBottom: 4 },
+  input: { height: 44, backgroundColor: colors.background, borderRadius: 10, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, color: colors.heading, marginBottom: 12 },
+  inputCompact: { minHeight: 40, backgroundColor: colors.surface, borderRadius: 8, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 10, color: colors.heading, marginBottom: 8, fontSize: 13 },
+  builderBox: { backgroundColor: colors.background, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, marginBottom: 12 },
+  builderTitle: { fontSize: 13, fontWeight: 'bold', color: colors.accent },
+  exerciseBox: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 8, marginTop: 4 },
+  exIndex: { fontSize: 11, fontWeight: 'bold', color: colors.textSecondary },
+  rowGap: { flexDirection: 'row', gap: 8 },
+  addMiniBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 8, borderRadius: 8, backgroundColor: colors.accent + '1A' },
+  addOutlineBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.accent, marginBottom: 12 },
+  addMiniText: { fontSize: 12, fontWeight: 'bold', color: colors.accent },
+  actionBtn: { height: 48, borderRadius: 12, backgroundColor: colors.accent, justifyContent: 'center', alignItems: 'center', marginTop: 4 },
   actionBtnText: { fontSize: 15, fontWeight: 'bold', color: colors.onAccent },
-  aptItem: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, marginBottom: 8 }
+  aptItem: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, marginBottom: 8 },
 });
 
 export default TrainerConnectionScreen;

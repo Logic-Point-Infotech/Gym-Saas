@@ -1,5 +1,5 @@
 // src/screens/TrainerDiscoveryScreen.js
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import {
   View,
   Text,
@@ -13,9 +13,13 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { getTrainersApi, requestTrainerAssignmentApi } from '../api/trainerDiscoveryApi';
+import { getProfile } from '../api/profileApi';
+import { AuthContext } from '../context/AuthContext';
 import theme, { SIZES } from '../constants/theme';
 
 const TrainerDiscoveryScreen = ({ navigation }) => {
+  const { user } = useContext(AuthContext);
+  const [gymId, setGymId] = useState(user?.gym_id || '');
   const [trainers, setTrainers] = useState([]);
   const [search, setSearch] = useState('');
   const [selectedSpecialization, setSelectedSpecialization] = useState('All');
@@ -23,13 +27,32 @@ const TrainerDiscoveryScreen = ({ navigation }) => {
   const [selectedTrainer, setSelectedTrainer] = useState(null);
   const [assigning, setAssigning] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const prof = await getProfile().catch(() => null);
+        if (active && prof?.gym_id) {
+          setGymId(prof.gym_id);
+        }
+      } catch (e) {}
+    })();
+    return () => { active = false; };
+  }, []);
+
   const fetchTrainers = async () => {
     try {
       setLoading(true);
-      const res = await getTrainersApi(search, selectedSpecialization === 'All' ? '' : selectedSpecialization);
-      setTrainers(res.data || []);
+      if (!gymId) {
+        setTrainers([]);
+        return;
+      }
+      const spec = selectedSpecialization === 'All' ? '' : selectedSpecialization;
+      const res = await getTrainersApi(search.trim(), gymId, spec);
+      setTrainers(Array.isArray(res?.data) ? res.data : []);
     } catch (err) {
       console.warn('[TrainerDiscovery Error]', err.message);
+      setTrainers([]);
     } finally {
       setLoading(false);
     }
@@ -37,19 +60,17 @@ const TrainerDiscoveryScreen = ({ navigation }) => {
 
   useEffect(() => {
     fetchTrainers();
-  }, [search, selectedSpecialization]);
+  }, [search, selectedSpecialization, gymId]);
 
   const handleSelectTrainer = async (trainer) => {
     setAssigning(true);
     try {
-      const res = await requestTrainerAssignmentApi(trainer.id);
+      await requestTrainerAssignmentApi(trainer.id || trainer.trainer_id);
       Alert.alert('Coach Assigned ✨', `${trainer.name} is now your personal trainer!`, [
         { text: 'Awesome', onPress: () => { setSelectedTrainer(null); navigation.goBack(); } }
       ]);
     } catch (err) {
-      Alert.alert('Coach Assigned', `${trainer.name} is now your assigned trainer!`);
-      setSelectedTrainer(null);
-      navigation.goBack();
+      Alert.alert('Assignment Failed', err.message || 'Unable to assign trainer. Make sure you are both in the same gym.');
     } finally {
       setAssigning(false);
     }
@@ -108,7 +129,19 @@ const TrainerDiscoveryScreen = ({ navigation }) => {
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.content}>
-          {trainers.map(tr => (
+          {trainers.length === 0 ? (
+            <View style={styles.center}>
+              <MaterialCommunityIcons name="account-search-outline" size={48} color={theme.muted} />
+              <Text style={{ color: theme.heading, fontSize: 16, fontWeight: 'bold', marginTop: 12, textAlign: 'center' }}>
+                {!gymId ? 'Connect to a Gym First' : 'No Matching Trainers Found'}
+              </Text>
+              <Text style={{ color: theme.textSecondary, fontSize: 13, marginTop: 6, textAlign: 'center', paddingHorizontal: 24 }}>
+                {!gymId
+                  ? 'Share your permanent Member ID with your gym owner to get recruited before choosing a coach.'
+                  : 'Try clearing your search or switching specialization filter.'}
+              </Text>
+            </View>
+          ) : trainers.map(tr => (
             <TouchableOpacity
               key={tr.id}
               style={[styles.trainerCard, { backgroundColor: theme.surface, borderColor: theme.border }]}

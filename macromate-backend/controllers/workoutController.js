@@ -60,9 +60,11 @@ const getWorkoutPlan = async (req, res, next) => {
               COALESCE(wp.name, wp.title, 'Custom Workout Plan') as name,
               COALESCE(wp.title, wp.name, 'Custom Workout Plan') as title,
               COALESCE(wp.description, 'Custom Split') as description,
-              COALESCE(wp.description, 'Custom Split') as split_type
+              COALESCE(wp.description, 'Custom Split') as split_type,
+              u_t.name as trainer_name
        FROM workout_plans wp
-       WHERE wp.client_id = ?
+       LEFT JOIN users u_t ON wp.trainer_id = u_t.id
+       WHERE wp.client_id = ? AND COALESCE(wp.is_active, TRUE) = TRUE
        ORDER BY wp.id DESC LIMIT 1`,
       [userId]
     ).catch(() => [[]]);
@@ -77,14 +79,15 @@ const getWorkoutPlan = async (req, res, next) => {
         [plan.id]
       ).catch(() => [[]]);
 
-      let formattedDays = (days || []).map(d => ({
-        ...d,
-        exercises: typeof d.exercises === 'string' ? JSON.parse(d.exercises) : (d.exercises || [])
-      }));
-
-      if (formattedDays.length === 0) {
-        formattedDays = DEFAULT_WORKOUT_DAYS;
-      }
+      const formattedDays = (days || []).map(d => {
+        let ex = [];
+        try {
+          ex = typeof d.exercises === 'string' ? JSON.parse(d.exercises) : (d.exercises || []);
+        } catch (e) {
+          ex = [];
+        }
+        return { ...d, exercises: Array.isArray(ex) ? ex : [] };
+      });
 
       const payload = { ...plan, days: formattedDays };
       return res.json({ ...payload, data: payload });
@@ -128,9 +131,11 @@ const getWorkoutPlanForClient = async (req, res, next) => {
               COALESCE(wp.name, wp.title, 'Custom Workout Plan') as name,
               COALESCE(wp.title, wp.name, 'Custom Workout Plan') as title,
               COALESCE(wp.description, 'Custom Split') as description,
-              COALESCE(wp.description, 'Custom Split') as split_type
+              COALESCE(wp.description, 'Custom Split') as split_type,
+              u_t.name as trainer_name
        FROM workout_plans wp
-       WHERE wp.client_id = ?
+       LEFT JOIN users u_t ON wp.trainer_id = u_t.id
+       WHERE wp.client_id = ? AND COALESCE(wp.is_active, TRUE) = TRUE
        ORDER BY wp.id DESC LIMIT 1`,
       [targetClientId]
     ).catch(() => [[]]);
@@ -145,14 +150,15 @@ const getWorkoutPlanForClient = async (req, res, next) => {
         [plan.id]
       ).catch(() => [[]]);
 
-      let formattedDays = (days || []).map(d => ({
-        ...d,
-        exercises: typeof d.exercises === 'string' ? JSON.parse(d.exercises) : (d.exercises || [])
-      }));
-
-      if (formattedDays.length === 0) {
-        formattedDays = DEFAULT_WORKOUT_DAYS;
-      }
+      const formattedDays = (days || []).map(d => {
+        let ex = [];
+        try {
+          ex = typeof d.exercises === 'string' ? JSON.parse(d.exercises) : (d.exercises || []);
+        } catch (e) {
+          ex = [];
+        }
+        return { ...d, exercises: Array.isArray(ex) ? ex : [] };
+      });
 
       const payload = { ...plan, days: formattedDays };
       return res.json({ ...payload, data: payload });
@@ -187,18 +193,6 @@ const publishWorkoutPlan = async (req, res, next) => {
   try {
     await connection.beginTransaction();
 
-    const planTitle = title || name || 'Custom Workout Plan';
-    const planDesc = split_type || description || 'Custom Split';
-
-    const [result] = await connection.query(
-      `INSERT INTO workout_plans (trainer_id, client_id, name, title, description, created_at)
-       VALUES (?, ?, ?, ?, ?, NOW())
-       RETURNING id`,
-      [trainerId, targetClientId, planTitle, planTitle, planDesc]
-    );
-
-    const insertedPlanId = (result && result.length > 0) ? result[0].id : (result.insertId || Date.now());
-
     const daysListRaw =
       req.body.days ||
       req.body.workout_days ||
@@ -214,24 +208,72 @@ const publishWorkoutPlan = async (req, res, next) => {
       try { daysList = JSON.parse(daysListRaw); } catch (e) {}
     }
 
-    if (daysList.length === 0) {
-      daysList = DEFAULT_WORKOUT_DAYS;
+    // Validate real custom days & exercises (no silent fallback to presets)
+    const validDays = daysList
+      .map((d, i) => ({
+        day_name: (d.day_name || `Day ${i + 1}`).toString().trim(),
+        focus: (d.focus || 'Training').toString().trim(),
+        exercises: Array.isArray(d.exercises)
+          ? d.exercises
+              .filter(ex => ex && (ex.name || ex.exercise_name || '').toString().trim().length > 0)
+              .map((ex, j) => ({
+                id: ex.id || `ex_${Date.now()}_${i}_${j}`,
+                name: (ex.name || ex.exercise_name).toString().trim(),
+                sets: (ex.sets ?? '3').toString().trim(),
+                reps: (ex.reps ?? '10 reps').toString().trim(),
+                instructions: (ex.instructions || ex.notes || '').toString().trim(),
+              }))
+          : [],
+      }))
+      .filter(d => d.exercises.length > 0);
+
+    if (validDays.length === 0) {
+      await connection.rollback();
+      return res.status(400).json({
+        message: 'Add at least one workout day with at least one exercise before publishing.'
+      });
     }
 
-    for (let i = 0; i < daysList.length; i++) {
-      const d = daysList[i];
-      const exList = d.exercises || [];
+    // Deactivate previous active plans for this client so the new plan is authoritative
+    await connection.query(
+      'UPDATE workout_plans SET is_active = FALSE WHERE client_id = ? AND COALESCE(is_active, TRUE) = TRUE',
+      [targetClientId]
+    );
+
+    const planTitle = (title || name || 'Custom Workout Plan').toString().trim();
+    const planDesc = (split_type || description || 'Custom Split').toString().trim();
+
+    const [result] = await connection.query(
+      `INSERT INTO workout_plans (trainer_id, client_id, name, title, description, is_active, created_at)
+       VALUES (?, ?, ?, ?, ?, TRUE, NOW())
+       RETURNING id`,
+      [trainerId, targetClientId, planTitle, planTitle, planDesc]
+    );
+
+    const insertedPlanId = (result && result.length > 0) ? result[0].id : (result.insertId || Date.now());
+
+    for (let i = 0; i < validDays.length; i++) {
+      const d = validDays[i];
       await connection.query(
         `INSERT INTO workout_days (plan_id, day_name, focus, exercises)
          VALUES (?, ?, ?, ?)`,
-        [insertedPlanId, d.day_name || `Day ${i + 1}`, d.focus || 'Training', JSON.stringify(exList)]
+        [insertedPlanId, d.day_name, d.focus, JSON.stringify(d.exercises)]
       );
     }
 
     await connection.commit();
     return res.status(201).json({
       message: 'Workout plan created and published successfully!',
-      plan_id: insertedPlanId
+      plan_id: insertedPlanId,
+      data: {
+        id: insertedPlanId,
+        client_id: targetClientId,
+        trainer_id: trainerId,
+        title: planTitle,
+        name: planTitle,
+        description: planDesc,
+        days: validDays,
+      }
     });
   } catch (err) {
     await connection.rollback();

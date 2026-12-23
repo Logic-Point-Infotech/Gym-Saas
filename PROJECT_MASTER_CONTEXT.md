@@ -80,6 +80,23 @@
 * **Removed Fake Gym Fallback**: Updated `membershipController.js` (`selectMembership`) to derive `gym_id` from the client's real `users.gym_id` instead of falling back to nonexistent `'gym_default_001'`.
 * **Live DB Cleanup**: Deleted invalid self-allocated trainer row `gym_rec_mxd399vn` (`VT-2026-T0007`) and deactivated unassigned-client active link `cmxdd7oa5c31321aa4179` (`VM-2026-00014` → `VT-2026-T0011`). All 3 remaining active allocations have matching, non-null `gym_id`.
 
+### Phase 10: End-to-End Client ↔ Trainer Workflow Fixes (Zero Preset Fallbacks)
+* **Custom Workout Plan Builder & Viewer (`workoutController.js`, `TrainerConnectionScreen.js`, `WorkoutScreen.js`)**:
+  * Removed silent `DEFAULT_WORKOUT_DAYS` fallback from `getWorkoutPlan`, `getWorkoutPlanForClient`, and `publishWorkoutPlan`.
+  * `publishWorkoutPlan` now requires at least one real day with exercises (`400` otherwise), deactivates previous active plans (`is_active = FALSE`), and persists the trainer's exact custom days/exercises.
+  * Upgraded Trainer Workspace **Workouts** tab to display the selected client's currently assigned workout plan (`Load to Edit`) plus a full day-wise & exercise-wise custom builder.
+* **Custom Diet Plan Builder & Viewer (`dietPlanController.js`, `TrainerConnectionScreen.js`, `DietPlanScreen.js`)**:
+  * Removed silent `DEFAULT_MEAL_SCHEDULE` fallback from `getDietPlan`, `getDietPlanForClient`, and `publishDietPlan`.
+  * `publishDietPlan` now validates at least one meal with food items (`400` otherwise), deactivates previous active diet plans (`is_active = FALSE`), and stores exact macros & meal schedule.
+  * Upgraded Trainer Workspace **Diet** tab to display the client's currently assigned diet plan (`Load to Edit`) plus a custom macro & meal builder.
+* **Trainer Discovery & Search (`trainerDiscoveryController.js`, `TrainerDiscoveryScreen.js`)**:
+  * Added working `specialization` SQL filtering in `getTrainers` and expanded `search` to match name, email, Member ID, and specialization.
+  * Fixed swapped `getTrainersApi(search, gymId, specialization)` argument bug, added honest empty states, and removed fake success alert on assignment failure.
+* **Chat Enforcement & Clean Unlinking (`messageController.js`, `trainerDiscoveryController.js`, `integrationController.js`)**:
+  * Restricted `getConversation` to participants/admin and restricted `sendMessage` to actively linked trainer-client pairs (`is_active = TRUE`).
+  * Added automatic `notifications` when a client disconnects a trainer or when a trainer leaves a gym (`disassociateMemberIntegration`), unlinking all affected clients cleanly.
+  * Added `useFocusEffect` auto-refresh on `HomeScreen`, `TrainerScreen`, `WorkoutScreen`, and `DietPlanScreen` so newly assigned plans or trainer disconnects appear immediately everywhere.
+
 ---
 
 ## 3. 🛠️ Tech Stack & Environment Specifications

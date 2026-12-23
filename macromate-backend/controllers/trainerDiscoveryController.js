@@ -25,10 +25,15 @@ const getTrainers = async (req, res, next) => {
       params.push(gym_id);
     }
 
+    if (specialization && specialization.trim() && specialization.trim().toLowerCase() !== 'all') {
+      queryStr += ' AND LOWER(COALESCE(tp.specialization, \'\')) LIKE ?';
+      params.push(`%${specialization.trim().toLowerCase()}%`);
+    }
+
     if (search && search.trim()) {
       const q = `%${search.trim().toLowerCase()}%`;
-      queryStr += ' AND (LOWER(u.name) LIKE ? OR LOWER(u.email) LIKE ? OR LOWER(u.member_id) LIKE ?)';
-      params.push(q, q, q);
+      queryStr += ' AND (LOWER(u.name) LIKE ? OR LOWER(u.email) LIKE ? OR LOWER(u.member_id) LIKE ? OR LOWER(COALESCE(tp.specialization, \'\')) LIKE ?)';
+      params.push(q, q, q, q);
     }
 
     queryStr += ' ORDER BY u.created_at DESC';
@@ -167,14 +172,33 @@ const unassignTrainer = async (req, res, next) => {
     await connection.beginTransaction();
 
     // 1. Deactivate active trainer allocations for this client
+    const [activeAllocs] = await connection.query(
+      'SELECT trainer_id FROM trainer_allocations WHERE client_id = ? AND is_active = TRUE',
+      [userId]
+    );
     await connection.query(
       'UPDATE trainer_allocations SET is_active = FALSE, unallocated_at = NOW() WHERE client_id = ? AND is_active = TRUE',
       [userId]
     );
 
-    // 2. Record audit log for Admin Dashboard
+    // 2. Notify trainer & record audit log for Admin Dashboard
     const [clientUser] = await connection.query('SELECT gym_id, member_id, name FROM users WHERE id = ?', [userId]);
     const gymId = (clientUser && clientUser[0]?.gym_id) ? clientUser[0].gym_id : 'gym_unassigned';
+
+    if (Array.isArray(activeAllocs) && activeAllocs.length > 0 && activeAllocs[0].trainer_id) {
+      const notifId = 'notif_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+      await connection.query(
+        `INSERT INTO notifications (id, user_id, title, message, type, sent_by_id, is_read, created_at)
+         VALUES (?, ?, ?, ?, 'trainer_unlinked', ?, FALSE, NOW())`,
+        [
+          notifId,
+          activeAllocs[0].trainer_id,
+          'Client Disconnected',
+          `${clientUser?.[0]?.name || 'A client'} has disconnected from your coaching.`,
+          userId,
+        ]
+      ).catch(() => {});
+    }
 
     const auditId = 'audit_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
     try {
