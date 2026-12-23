@@ -4,7 +4,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { colors } from '../theme/colors';
 import TrainerDashboardScreen from '../screens/TrainerDashboardScreen';
-import TrainerClientsScreen from '../screens/TrainerClientsScreen';
+import TrainerConnectionScreen from '../screens/TrainerConnectionScreen';
 import TrainerWorkoutsScreen from '../screens/TrainerWorkoutsScreen';
 import TrainerInsightsScreen from '../screens/TrainerInsightsScreen';
 import TrainerProfileScreen from '../screens/TrainerProfileScreen';
@@ -42,7 +42,7 @@ export default function TrainerTabNavigator({ onSwitchRole }) {
           })}
         >
           <Tab.Screen name="Dashboard" component={TrainerDashboardScreen} />
-          <Tab.Screen name="My Clients" component={TrainerClientsScreen} />
+          <Tab.Screen name="My Clients" component={TrainerConnectionScreen} />
           <Tab.Screen name="Workouts" component={TrainerWorkoutsScreen} />
           <Tab.Screen name="Insights" component={TrainerInsightsScreen} />
           <Tab.Screen name="Profile" component={ProfileScreenWithRole} />

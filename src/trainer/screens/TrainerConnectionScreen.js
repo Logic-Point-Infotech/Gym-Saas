@@ -12,6 +12,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../theme/colors';
 import { AuthContext } from '../../context/AuthContext';
 import client from '../../api/client';
@@ -40,6 +41,7 @@ const createEmptyMeal = (type = 'Breakfast', time = '8:30 AM') => ({
 });
 
 const TrainerConnectionScreen = () => {
+  const insets = useSafeAreaInsets();
   const { user } = useContext(AuthContext);
   const trainerId = user?.id;
   const isRecruited = !!user?.gym_id;
@@ -396,7 +398,7 @@ const TrainerConnectionScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: insets.top + 64 }]}>
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.headerTitle}>My Clients Workspace</Text>
@@ -797,7 +799,7 @@ const TrainerConnectionScreen = () => {
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background, paddingTop: 50 },
+  container: { flex: 1, backgroundColor: colors.background },
   header: { paddingHorizontal: 16, marginBottom: 12 },
   headerTitle: { fontSize: 22, fontWeight: 'bold', color: colors.heading },
   headerSub: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
