@@ -401,7 +401,12 @@ const TrainerConnectionScreen = () => {
   };
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top + 64 }]}>
+    <ScrollView
+      style={[styles.container, { backgroundColor: colors.background }]}
+      contentContainerStyle={{ paddingTop: insets.top + 64, paddingBottom: 120 }}
+      keyboardShouldPersistTaps="handled"
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
+    >
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.headerTitle}>My Clients Workspace</Text>
@@ -423,21 +428,18 @@ const TrainerConnectionScreen = () => {
           <ActivityIndicator size="large" color={colors.accent} />
         </View>
       ) : clients.length === 0 ? (
-        <ScrollView
-          contentContainerStyle={styles.center}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
-        >
+        <View style={styles.center}>
           <Ionicons name="people-outline" size={48} color={colors.textMuted} />
           <Text style={styles.emptyTitle}>No Clients Assigned Yet</Text>
           <Text style={styles.emptyText}>
             When clients from your gym select you or a Gym Owner assigns them, they will appear here. Pull down to refresh.
           </Text>
-        </ScrollView>
+        </View>
       ) : (
-        <View style={{ flex: 1 }}>
+        <View>
           {/* Horizontal Client Selector Bar */}
           <View style={styles.clientBar}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, gap: 10, alignItems: 'center' }}>
               {clients.map((c) => {
                 const isSelected = selectedClient?.id === c.id;
                 return (
@@ -468,13 +470,7 @@ const TrainerConnectionScreen = () => {
           </View>
 
           {/* SECTION CONTENT */}
-          <ScrollView
-            style={{ flex: 1, backgroundColor: colors.background }}
-            contentContainerStyle={{ flexGrow: 1, padding: 16, paddingBottom: 110 }}
-            keyboardShouldPersistTaps="handled"
-            nestedScrollEnabled
-            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
-          >
+          <View style={{ padding: 16 }}>
             {activeSection === 'Chat' && (
               <View style={{ width: '100%' }}>
                 <View style={styles.chatBox}>
@@ -796,10 +792,10 @@ const TrainerConnectionScreen = () => {
                 )}
               </View>
             )}
-          </ScrollView>
+          </View>
         </View>
       )}
-    </View>
+    </ScrollView>
   );
 };
 
