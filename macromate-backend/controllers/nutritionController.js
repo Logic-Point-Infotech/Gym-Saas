@@ -64,7 +64,7 @@ const getTodayLog = async (req, res, next) => {
 };
 
 const logMeal = async (req, res, next) => {
-  const { meal_type, detected_foods, total_calories, total_protein, total_carbs, total_fat, image_url } = req.body;
+  const { meal_type, detected_foods, total_calories, total_protein, total_carbs, total_fat, image_url, source, confidence } = req.body;
   const userId = req.user ? req.user.id : null;
 
   if (!userId) {
@@ -80,10 +80,15 @@ const logMeal = async (req, res, next) => {
     const foodsStr = Array.isArray(detected_foods) ? detected_foods.join(', ') : String(detected_foods || 'Meal Scan');
     const mealCuid = generateCuid();
 
-    // Insert into daily_nutrition
+    const allowedSources = ['Food Table', 'Image Recognition Model', 'Member'];
+    const finalSource = allowedSources.includes(source) ? source : (image_url ? 'Image Recognition Model' : 'Member');
+    const finalConf = Number.isFinite(Number(confidence)) ? Math.max(0, Math.min(1, Number(confidence))) : 1.0;
+    const isEstimate = finalSource !== 'Member';
+
+    // Insert into daily_nutrition with source, confidence, estimate flag & accepted status
     await connection.query(
-      `INSERT INTO daily_nutrition (id, client_id, image_url, detected_food, calories, protein, carbs, fats, meal_type, logged_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+      `INSERT INTO daily_nutrition (id, client_id, image_url, detected_food, calories, protein, carbs, fats, meal_type, source, confidence, is_estimate, status, logged_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', NOW())`,
       [
         mealCuid,
         userId,
@@ -93,7 +98,10 @@ const logMeal = async (req, res, next) => {
         parseFloat(total_protein) || 0,
         parseFloat(total_carbs) || 0,
         parseFloat(total_fat) || 0,
-        (meal_type || 'LUNCH').toUpperCase()
+        (meal_type || 'LUNCH').toUpperCase(),
+        finalSource,
+        finalConf,
+        isEstimate
       ]
     );
 

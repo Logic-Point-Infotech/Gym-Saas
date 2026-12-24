@@ -64,7 +64,7 @@ const NutritionScreen = ({ navigation }) => {
   const accountState = getClientAccountState(profile, membership, profile);
   const isInactive = accountState === CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE;
 
-  const onMealSavedSuccess = async (foods, imageUri, nutrition) => {
+  const onMealSavedSuccess = async (foods, imageUri, nutrition, meta) => {
     if (isSaving) return;
     setIsSaving(true);
     try {
@@ -75,7 +75,9 @@ const NutritionScreen = ({ navigation }) => {
         total_protein: nutrition.protein,
         total_carbs: nutrition.carbs,
         total_fat: nutrition.fats,
-        image_url: imageUri
+        image_url: imageUri,
+        source: 'Image Recognition Model',
+        confidence: meta?.confidence ?? 0.75,
       });
       await fetchData();
       setActiveTab('log');

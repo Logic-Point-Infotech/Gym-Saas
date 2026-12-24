@@ -122,7 +122,7 @@ const useFoodAnalysis = (onSuccess) => {
   const confirmAndLog = () => {
     setCameraStep('success');
     setTimeout(() => {
-      onSuccess(detectedItems, capturedImageUri, analyzedNutrition);
+      onSuccess(detectedItems, capturedImageUri, analyzedNutrition, analysisMeta);
       resetFlow();
     }, 1200);
   };

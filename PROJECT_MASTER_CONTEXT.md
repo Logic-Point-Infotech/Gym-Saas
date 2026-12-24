@@ -104,6 +104,16 @@
 * **Unassigned Trainer UX (`WorkoutScreen.js`, `DietPlanScreen.js`)**: Added clear **"Find a Trainer"** CTAs and hid stale plans/coach badges whenever `accountState === ACTIVE_WITH_TRAINER_UNASSIGNED`.
 * **Production Deployment Sync**: Fast-forwarded `main` branch to match `client-module` so Vercel deploys all live backend security and workflow fixes.
 
+### Phase 12: Consent-Gated Insights, Labelled Food Logs & Workout Library Approval Flow
+* **Shared Reference Tables (no `gym_id`)**: Created & seeded `food_table` (45 verified IFCT/USDA profiles), `unit_table` (11 units incl. `katori`, `bowl`, `roti`, `plate`), and `exercise_table` (24 exercises).
+* **Consent & Additive Columns**: Created `member_consents` (`health_reports_consent`, `nutrition_logs_consent`), added `source`, `confidence`, `is_estimate`, `status` to `daily_nutrition`; `gym_id`, `origin`, `status`, `approved_by`, `approved_at` to `workout_plans`; `status`, `reference_ranges_json`, `neutral_summary` to `client_health_metrics`.
+* **Audited Trainer Endpoints (`trainerApiRoutes.js`)**:
+  * `GET /api/trainer/insights` (assigned + same `gym_id` + consented + confirmed + audit log `VIEW_CLIENT_INSIGHTS`).
+  * `GET /api/trainer/nutrition-logs` (assigned + same `gym_id` + consented + accepted + labelled source/confidence/estimate + audit log `VIEW_CLIENT_NUTRITION_LOGS`).
+  * `GET /api/trainer/exercises`, `GET /api/trainer/workouts`, `POST /api/trainer/workouts`, `PATCH /api/trainer/workouts/:id/approve` (AI draft gating + `APPROVE_WORKOUT_PLAN` audit log).
+* **Member Privacy & Approval Enforcement**: Added `GET/PUT /api/profile/consent`; `getWorkoutPlan` strictly filters `status = 'approved'`; `logMeal` persists `source`, `confidence`, and `is_estimate` (`Image Recognition Model` for MealAI scans).
+* **Trainer UI**: Upgraded `TrainerInsightsScreen.js` and `TrainerWorkoutsScreen.js` with consent/audit banners, `CONFIRMED` / `ESTIMATE` / `PENDING APPROVAL` / `APPROVED` badges, source tags, exercise picker modal, and **Approve & Publish** workflow.
+
 ---
 
 ## 3. 🛠️ Tech Stack & Environment Specifications

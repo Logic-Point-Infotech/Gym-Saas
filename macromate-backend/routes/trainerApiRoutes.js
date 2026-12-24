@@ -447,6 +447,266 @@ router.get('/trainer/history/:trainerId', protect, async (req, res, next) => {
   }
 });
 
+// --- TRAINER AI BIOMETRIC INSIGHTS (ASSIGNED + CONSENTED + CONFIRMED + AUDITED) ---
+router.get('/trainer/insights', protect, async (req, res) => {
+  try {
+    const role = (req.user.role || '').toUpperCase();
+    if (role !== 'TRAINER' && role !== 'ADMIN') {
+      return res.status(403).json({ message: 'Forbidden: trainer or admin role required' });
+    }
+    const trainerId = req.user.id;
+    const gymId = req.user.gym_id;
+    if (!gymId && role !== 'ADMIN') {
+      return res.json({ count: 0, data: [], meta: { assigned_clients_count: 0, consented_clients_count: 0, reason: 'not_recruited' } });
+    }
+
+    const [stats] = await db.query(
+      `SELECT COUNT(DISTINCT ta.client_id)::int AS assigned_cnt,
+              COUNT(DISTINCT CASE WHEN COALESCE(mc.health_reports_consent, FALSE) = TRUE THEN ta.client_id END)::int AS consented_cnt
+       FROM trainer_allocations ta
+       JOIN users u ON u.id = ta.client_id
+       LEFT JOIN member_consents mc ON mc.member_id = ta.client_id
+       WHERE ta.trainer_id = ? AND ta.is_active = TRUE AND u.gym_id = ?`,
+      [trainerId, gymId]
+    );
+
+    const [rows] = await db.query(
+      `SELECT m.id, m.client_id, u.name AS client_name, u.member_id,
+              m.weight_kg, m.bmi, m.body_fat_percent, m.notes, m.recorded_at,
+              COALESCE(m.status, 'confirmed') AS status,
+              m.neutral_summary, m.reference_ranges_json,
+              (m.blood_report_json IS NOT NULL) AS has_lab_report
+       FROM client_health_metrics m
+       JOIN trainer_allocations ta ON ta.client_id = m.client_id AND ta.trainer_id = ? AND ta.is_active = TRUE
+       JOIN users u ON u.id = m.client_id AND u.gym_id = ?
+       JOIN member_consents mc ON mc.member_id = m.client_id AND mc.health_reports_consent = TRUE
+       WHERE COALESCE(m.status, 'confirmed') = 'confirmed'
+       ORDER BY m.recorded_at DESC
+       LIMIT 50`,
+      [trainerId, gymId]
+    );
+
+    // Audit every trainer read of member health data
+    const auditId = 'audit_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+    await db.query(
+      `INSERT INTO admin_audit_logs (id, admin_id, gym_id, action_type, target_user_id, details, created_at)
+       VALUES (?, ?, ?, 'VIEW_CLIENT_INSIGHTS', NULL, ?, NOW())
+       RETURNING id`,
+      [auditId, trainerId, gymId, JSON.stringify({ record_count: rows.length, viewed_at: new Date().toISOString() })]
+    ).catch(() => {});
+
+    return res.json({
+      count: rows.length,
+      data: rows,
+      meta: {
+        assigned_clients_count: stats[0]?.assigned_cnt || 0,
+        consented_clients_count: stats[0]?.consented_cnt || 0,
+      },
+    });
+  } catch (err) {
+    console.error(`[/trainer/insights Error] ${err.message}`);
+    return res.status(500).json({ message: 'Failed to load biometric insights', count: 0, data: [] });
+  }
+});
+
+// --- TRAINER CLIENT FOOD LOGS (ASSIGNED + CONSENTED + ACCEPTED + LABELLED + AUDITED) ---
+router.get('/trainer/nutrition-logs', protect, async (req, res) => {
+  try {
+    const role = (req.user.role || '').toUpperCase();
+    if (role !== 'TRAINER' && role !== 'ADMIN') {
+      return res.status(403).json({ message: 'Forbidden: trainer or admin role required' });
+    }
+    const trainerId = req.user.id;
+    const gymId = req.user.gym_id;
+    if (!gymId && role !== 'ADMIN') {
+      return res.json({ count: 0, data: [], meta: { assigned_clients_count: 0, consented_clients_count: 0, reason: 'not_recruited' } });
+    }
+
+    const [stats] = await db.query(
+      `SELECT COUNT(DISTINCT ta.client_id)::int AS assigned_cnt,
+              COUNT(DISTINCT CASE WHEN COALESCE(mc.nutrition_logs_consent, FALSE) = TRUE THEN ta.client_id END)::int AS consented_cnt
+       FROM trainer_allocations ta
+       JOIN users u ON u.id = ta.client_id
+       LEFT JOIN member_consents mc ON mc.member_id = ta.client_id
+       WHERE ta.trainer_id = ? AND ta.is_active = TRUE AND u.gym_id = ?`,
+      [trainerId, gymId]
+    );
+
+    const [rows] = await db.query(
+      `SELECT dn.id, dn.client_id, u.name AS client_name, u.member_id,
+              dn.detected_food, dn.calories, dn.protein, dn.carbs, dn.fats,
+              dn.meal_type, dn.logged_at,
+              COALESCE(dn.source, 'Member') AS source,
+              COALESCE(dn.confidence, 1.0) AS confidence,
+              COALESCE(dn.is_estimate, COALESCE(dn.source, 'Member') <> 'Member') AS is_estimate,
+              COALESCE(dn.status, 'accepted') AS status
+       FROM daily_nutrition dn
+       JOIN trainer_allocations ta ON ta.client_id = dn.client_id AND ta.trainer_id = ? AND ta.is_active = TRUE
+       JOIN users u ON u.id = dn.client_id AND u.gym_id = ?
+       JOIN member_consents mc ON mc.member_id = dn.client_id AND mc.nutrition_logs_consent = TRUE
+       WHERE COALESCE(dn.status, 'accepted') = 'accepted'
+       ORDER BY dn.logged_at DESC
+       LIMIT 100`,
+      [trainerId, gymId]
+    );
+
+    const auditId = 'audit_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+    await db.query(
+      `INSERT INTO admin_audit_logs (id, admin_id, gym_id, action_type, target_user_id, details, created_at)
+       VALUES (?, ?, ?, 'VIEW_CLIENT_NUTRITION_LOGS', NULL, ?, NOW())
+       RETURNING id`,
+      [auditId, trainerId, gymId, JSON.stringify({ record_count: rows.length, viewed_at: new Date().toISOString() })]
+    ).catch(() => {});
+
+    return res.json({
+      count: rows.length,
+      data: rows,
+      meta: {
+        assigned_clients_count: stats[0]?.assigned_cnt || 0,
+        consented_clients_count: stats[0]?.consented_cnt || 0,
+      },
+    });
+  } catch (err) {
+    console.error(`[/trainer/nutrition-logs Error] ${err.message}`);
+    return res.status(500).json({ message: 'Failed to load client nutrition logs', count: 0, data: [] });
+  }
+});
+
+// --- SHARED EXERCISE LIBRARY (NO gym_id) ---
+router.get('/trainer/exercises', protect, async (req, res) => {
+  try {
+    const [rows] = await db.query('SELECT id, name, muscle_group, equipment, instructions FROM exercise_table ORDER BY muscle_group, name');
+    return res.json({ count: rows.length, data: rows });
+  } catch (err) {
+    console.error(`[/trainer/exercises Error] ${err.message}`);
+    return res.status(500).json({ message: 'Failed to load exercise library', count: 0, data: [] });
+  }
+});
+
+// --- TRAINER WORKOUT LIBRARY (INCLUDING PENDING AI DRAFTS) ---
+router.get('/trainer/workouts', protect, async (req, res) => {
+  try {
+    const role = (req.user.role || '').toUpperCase();
+    if (role !== 'TRAINER' && role !== 'ADMIN') {
+      return res.status(403).json({ message: 'Forbidden: trainer or admin role required' });
+    }
+    const trainerId = req.user.id;
+    const gymId = req.user.gym_id;
+    if (!gymId && role !== 'ADMIN') {
+      return res.json({ count: 0, data: [] });
+    }
+
+    const [rows] = await db.query(
+      `SELECT wp.id, wp.client_id, wp.trainer_id, wp.gym_id,
+              COALESCE(wp.title, wp.name) AS title,
+              wp.description,
+              COALESCE(wp.origin, 'trainer') AS origin,
+              COALESCE(wp.status, 'approved') AS status,
+              wp.approved_by, wp.approved_at, wp.created_at,
+              u.name AS client_name, u.member_id,
+              (SELECT COUNT(*)::int FROM workout_days wd WHERE wd.plan_id = wp.id) AS days_count
+       FROM workout_plans wp
+       LEFT JOIN users u ON u.id = wp.client_id
+       WHERE (wp.trainer_id = ? OR wp.gym_id = ?)
+       ORDER BY CASE WHEN COALESCE(wp.status, 'approved') = 'pending_approval' THEN 0 ELSE 1 END, wp.id DESC
+       LIMIT 50`,
+      [trainerId, gymId]
+    );
+    return res.json({ count: rows.length, data: rows });
+  } catch (err) {
+    console.error(`[/trainer/workouts Error] ${err.message}`);
+    return res.status(500).json({ message: 'Failed to load workout library', count: 0, data: [] });
+  }
+});
+
+router.post('/trainer/workouts', protect, async (req, res) => {
+  const role = (req.user.role || '').toUpperCase();
+  if (role !== 'TRAINER' && role !== 'ADMIN') {
+    return res.status(403).json({ message: 'Forbidden: trainer or admin role required' });
+  }
+  const { title, description, client_id, exercises } = req.body;
+  if (!title || !String(title).trim()) {
+    return res.status(400).json({ message: 'Program title is required' });
+  }
+  const trainerId = req.user.id;
+  const gymId = req.user.gym_id;
+  const targetClientId = client_id || trainerId;
+
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [inserted] = await conn.query(
+      `INSERT INTO workout_plans (trainer_id, client_id, gym_id, name, title, description, origin, status, approved_by, approved_at, is_active, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'trainer', 'approved', ?, NOW(), TRUE, NOW())
+       RETURNING id`,
+      [trainerId, targetClientId, gymId, title.trim(), title.trim(), (description || '').trim(), trainerId]
+    );
+    const planId = inserted[0]?.id;
+
+    if (Array.isArray(exercises) && exercises.length > 0) {
+      await conn.query(
+        `INSERT INTO workout_days (plan_id, day_name, focus, exercises) VALUES (?, 'Day 1', ?, ?) RETURNING id`,
+        [planId, (description || 'Program Session').trim(), JSON.stringify(exercises)]
+      );
+    }
+
+    await conn.commit();
+    return res.status(201).json({ message: 'Workout program created and published.', plan_id: planId });
+  } catch (err) {
+    await conn.rollback();
+    console.error(`[POST /trainer/workouts Error] ${err.message}`);
+    return res.status(500).json({ message: 'Failed to create workout program' });
+  } finally {
+    conn.release();
+  }
+});
+
+router.patch('/trainer/workouts/:id/approve', protect, async (req, res) => {
+  const role = (req.user.role || '').toUpperCase();
+  if (role !== 'TRAINER' && role !== 'ADMIN') {
+    return res.status(403).json({ message: 'Forbidden: trainer or admin role required' });
+  }
+  const planId = req.params.id;
+  const trainerId = req.user.id;
+  const gymId = req.user.gym_id;
+
+  try {
+    const [plans] = await db.query('SELECT id, client_id, trainer_id, gym_id, status FROM workout_plans WHERE id = ?', [planId]);
+    if (!plans || plans.length === 0) {
+      return res.status(404).json({ message: 'Workout plan not found' });
+    }
+    const plan = plans[0];
+
+    if (role !== 'ADMIN') {
+      const [alloc] = await db.query(
+        'SELECT id FROM trainer_allocations WHERE trainer_id = ? AND client_id = ? AND is_active = TRUE LIMIT 1',
+        [trainerId, plan.client_id]
+      );
+      if (plan.trainer_id !== trainerId && (!alloc || alloc.length === 0)) {
+        return res.status(403).json({ message: 'Forbidden: only the assigned trainer can approve this plan' });
+      }
+    }
+
+    await db.query(
+      `UPDATE workout_plans SET status = 'approved', approved_by = ?, approved_at = NOW(), is_active = TRUE WHERE id = ?`,
+      [trainerId, planId]
+    );
+
+    const auditId = 'audit_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+    await db.query(
+      `INSERT INTO admin_audit_logs (id, admin_id, gym_id, action_type, target_user_id, details, created_at)
+       VALUES (?, ?, ?, 'APPROVE_WORKOUT_PLAN', ?, ?, NOW())
+       RETURNING id`,
+      [auditId, trainerId, gymId || plan.gym_id, plan.client_id, JSON.stringify({ plan_id: planId })]
+    ).catch(() => {});
+
+    return res.json({ message: 'Workout plan approved and released to member.', plan_id: planId, status: 'approved' });
+  } catch (err) {
+    console.error(`[PATCH /trainer/workouts/:id/approve Error] ${err.message}`);
+    return res.status(500).json({ message: 'Failed to approve workout plan' });
+  }
+});
+
 // --- AI ASSISTANT API ---
 router.post('/ai/daily-briefing', async (req, res, next) => {
   const trainerName = req.body.trainer_name || 'Coach';

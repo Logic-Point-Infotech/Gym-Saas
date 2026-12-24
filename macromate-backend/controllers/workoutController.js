@@ -64,7 +64,7 @@ const getWorkoutPlan = async (req, res, next) => {
               u_t.name as trainer_name
        FROM workout_plans wp
        LEFT JOIN users u_t ON wp.trainer_id = u_t.id
-       WHERE wp.client_id = ? AND COALESCE(wp.is_active, TRUE) = TRUE
+       WHERE wp.client_id = ? AND COALESCE(wp.is_active, TRUE) = TRUE AND COALESCE(wp.status, 'approved') = 'approved'
        ORDER BY wp.id DESC LIMIT 1`,
       [userId]
     ).catch(() => [[]]);
@@ -135,7 +135,7 @@ const getWorkoutPlanForClient = async (req, res, next) => {
               u_t.name as trainer_name
        FROM workout_plans wp
        LEFT JOIN users u_t ON wp.trainer_id = u_t.id
-       WHERE wp.client_id = ? AND COALESCE(wp.is_active, TRUE) = TRUE
+       WHERE wp.client_id = ? AND COALESCE(wp.is_active, TRUE) = TRUE AND COALESCE(wp.status, 'approved') = 'approved'
        ORDER BY wp.id DESC LIMIT 1`,
       [targetClientId]
     ).catch(() => [[]]);

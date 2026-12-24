@@ -214,8 +214,50 @@ const getMemberHistory = async (req, res, next) => {
   }
 };
 
+const getConsent = async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+    const [rows] = await db.query(
+      'SELECT health_reports_consent, nutrition_logs_consent, updated_at FROM member_consents WHERE member_id = ?',
+      [userId]
+    );
+    return res.json(rows[0] || { health_reports_consent: false, nutrition_logs_consent: false, updated_at: null });
+  } catch (err) {
+    return res.status(500).json({ message: 'Failed to load consent preferences' });
+  }
+};
+
+const updateConsent = async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+    const healthConsent = Boolean(req.body.health_reports_consent);
+    const nutritionConsent = Boolean(req.body.nutrition_logs_consent);
+    const [uRows] = await db.query('SELECT gym_id FROM users WHERE id = ?', [userId]);
+    const gymId = uRows[0]?.gym_id || null;
+    const id = 'cons_' + Date.now().toString(36);
+    await db.query(
+      `INSERT INTO member_consents (id, gym_id, member_id, health_reports_consent, nutrition_logs_consent, updated_at)
+       VALUES (?, ?, ?, ?, ?, NOW())
+       ON CONFLICT (member_id) DO UPDATE SET
+         gym_id = EXCLUDED.gym_id,
+         health_reports_consent = EXCLUDED.health_reports_consent,
+         nutrition_logs_consent = EXCLUDED.nutrition_logs_consent,
+         updated_at = NOW()
+       RETURNING id`,
+      [id, gymId, userId, healthConsent, nutritionConsent]
+    );
+    return res.json({ message: 'Consent preferences updated', health_reports_consent: healthConsent, nutrition_logs_consent: nutritionConsent });
+  } catch (err) {
+    return res.status(500).json({ message: 'Failed to update consent preferences' });
+  }
+};
+
 module.exports = {
   getProfile,
   updateProfile,
-  getMemberHistory
+  getMemberHistory,
+  getConsent,
+  updateConsent
 };
