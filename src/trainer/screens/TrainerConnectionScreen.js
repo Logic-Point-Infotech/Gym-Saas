@@ -469,12 +469,14 @@ const TrainerConnectionScreen = () => {
 
           {/* SECTION CONTENT */}
           <ScrollView
-            style={{ flex: 1 }}
-            contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+            style={{ flex: 1, backgroundColor: colors.background }}
+            contentContainerStyle={{ flexGrow: 1, padding: 16, paddingBottom: 110 }}
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
           >
             {activeSection === 'Chat' && (
-              <View style={{ flex: 1 }}>
+              <View style={{ width: '100%' }}>
                 <View style={styles.chatBox}>
                   {messages.length === 0 ? (
                     <Text style={styles.emptyMsg}>No messages exchanged yet with {selectedClient?.name}. Send a message below!</Text>
@@ -822,7 +824,7 @@ const styles = StyleSheet.create({
   sectionTabActive: { borderBottomWidth: 2, borderBottomColor: colors.accent },
   sectionTabText: { fontSize: 13, fontWeight: 'bold', color: colors.textMuted },
   sectionTabTextActive: { color: colors.accent },
-  chatBox: { minHeight: 200, padding: 12, backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.border, marginBottom: 12 },
+  chatBox: { minHeight: 220, width: '100%', padding: 14, backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.borderLight, marginBottom: 12 },
   emptyMsg: { textAlign: 'center', color: colors.textMuted, marginTop: 40, fontSize: 13 },
   msgBubble: { padding: 10, borderRadius: 12, marginBottom: 8, maxWidth: '80%' },
   msgMe: { backgroundColor: colors.accent, alignSelf: 'flex-end' },
