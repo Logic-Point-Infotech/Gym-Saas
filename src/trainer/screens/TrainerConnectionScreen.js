@@ -446,7 +446,7 @@ const TrainerConnectionScreen = () => {
                     style={[styles.clientChip, isSelected && styles.clientChipActive]}
                     onPress={() => setSelectedClient(c)}
                   >
-                    <Ionicons name="person-circle" size={20} color={isSelected ? colors.onAccent : colors.accent} />
+                    <Ionicons name="person-circle" size={20} color={isSelected ? colors.onPrimary : colors.accent} />
                     <Text style={[styles.clientChipText, isSelected && styles.clientChipTextActive]}>{c.name}</Text>
                   </TouchableOpacity>
                 );
@@ -500,7 +500,7 @@ const TrainerConnectionScreen = () => {
                     onChangeText={setInputMsg}
                   />
                   <TouchableOpacity style={[styles.sendBtn, sendingMsg && { opacity: 0.6 }]} onPress={handleSendMessage} disabled={sendingMsg}>
-                    {sendingMsg ? <ActivityIndicator size="small" color={colors.onAccent} /> : <Ionicons name="send" size={18} color={colors.onAccent} />}
+                    {sendingMsg ? <ActivityIndicator size="small" color={colors.onPrimary} /> : <Ionicons name="send" size={18} color={colors.onPrimary} />}
                   </TouchableOpacity>
                 </View>
               </View>
@@ -642,7 +642,7 @@ const TrainerConnectionScreen = () => {
                   </TouchableOpacity>
 
                   <TouchableOpacity style={[styles.actionBtn, assigningWorkout && { opacity: 0.6 }]} onPress={handleAssignWorkout} disabled={assigningWorkout}>
-                    {assigningWorkout ? <ActivityIndicator color={colors.onAccent} /> : <Text style={styles.actionBtnText}>Publish Custom Workout to Client</Text>}
+                    {assigningWorkout ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={styles.actionBtnText}>Publish Custom Workout to Client</Text>}
                   </TouchableOpacity>
                 </View>
               </View>
@@ -768,7 +768,7 @@ const TrainerConnectionScreen = () => {
                   </TouchableOpacity>
 
                   <TouchableOpacity style={[styles.actionBtn, assigningDiet && { opacity: 0.6 }]} onPress={handleAssignDiet} disabled={assigningDiet}>
-                    {assigningDiet ? <ActivityIndicator color={colors.onAccent} /> : <Text style={styles.actionBtnText}>Publish Custom Diet Plan</Text>}
+                    {assigningDiet ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={styles.actionBtnText}>Publish Custom Diet Plan</Text>}
                   </TouchableOpacity>
                 </View>
               </View>
@@ -812,13 +812,13 @@ const styles = StyleSheet.create({
   lockedSub: { fontSize: 13, color: colors.textSecondary, textAlign: 'center', lineHeight: 18, paddingHorizontal: 10 },
   emptyTitle: { fontSize: 18, fontWeight: 'bold', color: colors.heading, marginTop: 12 },
   emptyText: { fontSize: 13, color: colors.textSecondary, textAlign: 'center', marginTop: 6, lineHeight: 18 },
-  clientBar: { paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border },
-  clientChip: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: colors.border, gap: 6 },
+  clientBar: { minHeight: 54, justifyContent: 'center', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border, flexShrink: 0 },
+  clientChip: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8, height: 36, borderRadius: 18, borderWidth: 1, borderColor: colors.border, gap: 6 },
   clientChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
   clientChipText: { fontSize: 13, fontWeight: 'bold', color: colors.heading },
   clientChipTextActive: { color: colors.onPrimary },
-  sectionTabs: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.border },
-  sectionTab: { flex: 1, paddingVertical: 12, alignItems: 'center' },
+  sectionTabs: { flexDirection: 'row', height: 46, borderBottomWidth: 1, borderBottomColor: colors.border, flexShrink: 0 },
+  sectionTab: { flex: 1, height: 46, justifyContent: 'center', alignItems: 'center' },
   sectionTabActive: { borderBottomWidth: 2, borderBottomColor: colors.accent },
   sectionTabText: { fontSize: 13, fontWeight: 'bold', color: colors.textMuted },
   sectionTabTextActive: { color: colors.accent },

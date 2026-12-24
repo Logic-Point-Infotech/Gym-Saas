@@ -277,11 +277,16 @@ router.post('/allocations', protect, async (req, res, next) => {
       [client_id]
     );
 
-    // Insert new active allocation row
-    await db.query(
-      'INSERT INTO trainer_allocations (id, trainer_id, client_id, is_active, allocated_at) VALUES (?, ?, ?, TRUE, NOW())',
+    // Insert or reactivate existing (trainer_id, client_id) allocation row
+    const [upsertRows] = await db.query(
+      `INSERT INTO trainer_allocations (id, trainer_id, client_id, is_active, allocated_at, unallocated_at)
+       VALUES (?, ?, ?, TRUE, NOW(), NULL)
+       ON CONFLICT (trainer_id, client_id)
+       DO UPDATE SET is_active = TRUE, allocated_at = NOW(), unallocated_at = NULL
+       RETURNING id`,
       [allocationId, targetTrainerId, client_id]
     );
+    const finalAllocationId = (upsertRows && upsertRows[0]?.id) || allocationId;
 
     // Record audit log
     const auditId = 'audit_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
@@ -301,7 +306,7 @@ router.post('/allocations', protect, async (req, res, next) => {
 
     res.status(201).json({
       message: 'Trainer allocation created successfully',
-      allocation: { id: allocationId, trainer_id: targetTrainerId, client_id, gym_id: targetGymId }
+      allocation: { id: finalAllocationId, trainer_id: targetTrainerId, client_id, gym_id: targetGymId }
     });
   } catch (err) {
     console.error(`[/allocations POST Error] ${err.message}`);

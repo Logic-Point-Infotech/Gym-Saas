@@ -137,18 +137,23 @@ const requestTrainerAssignment = async (req, res, next) => {
       );
     } catch (deactErr) {}
 
-    // Insert new active allocation row
+    // Insert or reactivate existing (trainer_id, client_id) allocation row
+    // Postgres enforces UNIQUE(trainer_id, client_id), so re-selecting a former trainer must UPSERT.
     const allocationId = 'ta_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
-    await connection.query(
-      `INSERT INTO trainer_allocations (id, trainer_id, client_id, is_active)
-       VALUES (?, ?, ?, TRUE)`,
+    const [upsertRows] = await connection.query(
+      `INSERT INTO trainer_allocations (id, trainer_id, client_id, is_active, allocated_at, unallocated_at)
+       VALUES (?, ?, ?, TRUE, NOW(), NULL)
+       ON CONFLICT (trainer_id, client_id)
+       DO UPDATE SET is_active = TRUE, allocated_at = NOW(), unallocated_at = NULL
+       RETURNING id`,
       [allocationId, actualTrainerId, userId]
     );
+    const finalAllocationId = (upsertRows && upsertRows[0]?.id) || allocationId;
 
     await connection.commit();
 
     return res.status(201).json({
-      id: allocationId,
+      id: finalAllocationId,
       message: `Personal Trainer '${trainerUser[0].name}' assigned successfully!`,
       status: 'assigned',
       trainer_id: actualTrainerId,
