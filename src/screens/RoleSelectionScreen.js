@@ -52,7 +52,7 @@ const RoleSelectionScreen = () => {
             <View style={styles.cardInfo}>
               <Text style={[styles.roleTitle, { color: theme.heading }]}>Trainer Portal</Text>
               <Text style={[styles.roleDesc, { color: theme.textSecondary }]}>
-                Manage member clients, assign workout routines, Nemotron AI daily briefings, and automated risk scoring.
+                Manage member clients, assign workout routines, AI daily briefings, and automated risk scoring.
               </Text>
             </View>
             <View style={[styles.actionBtn, { backgroundColor: theme.surface, borderColor: theme.secondary, borderWidth: 1 }]}>

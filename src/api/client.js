@@ -12,7 +12,7 @@ export const setOnUnauthorized = (cb) => {
   onUnauthorizedCallback = cb;
 };
 
-async function apiRequest(endpoint, method = 'GET', data = null, customHeaders = {}, customTimeout = null) {
+async function apiRequest(endpoint, method = 'GET', data = null, customHeaders = {}, customTimeout = null, retryLeft = 1) {
   const token = await getAuthToken();
   const headers = {
     'Content-Type': 'application/json',
@@ -44,16 +44,23 @@ async function apiRequest(endpoint, method = 'GET', data = null, customHeaders =
   }
 
   const isFormData = data instanceof FormData;
-  const timeoutMs = customTimeout || (isFormData ? 30000 : 12000);
+  const timeoutMs = customTimeout || (isFormData ? 40000 : 25000);
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   config.signal = controller.signal;
+
+  const canRetry = retryLeft > 0 && !isFormData && (method === 'GET' || cleanEndpoint.includes('/auth/'));
 
   try {
     const response = await fetch(url, config);
 
     if (__DEV__) {
       console.log(`[API Response] ${response.status} ${url}`);
+    }
+
+    if (canRetry && [502, 503, 504].includes(response.status)) {
+      await new Promise((r) => setTimeout(r, 900));
+      return apiRequest(endpoint, method, data, customHeaders, customTimeout, retryLeft - 1);
     }
 
     const resData = await response.json().catch(() => ({}));
@@ -88,6 +95,10 @@ async function apiRequest(endpoint, method = 'GET', data = null, customHeaders =
   } catch (error) {
     if (__DEV__) {
       console.error(`[API Exception] ${method} ${url} - ${error.message}`);
+    }
+    if (canRetry && (error.name === 'AbortError' || (!error.status && /network request failed|connection reset|econnreset/i.test(error.message || '')))) {
+      await new Promise((r) => setTimeout(r, 900));
+      return apiRequest(endpoint, method, data, customHeaders, customTimeout, retryLeft - 1);
     }
     if (error.name === 'AbortError') {
       const timeoutErr = new Error('Connection timed out. Please check your internet connection and try again.');

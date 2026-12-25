@@ -307,7 +307,7 @@ const analyzeMealImage = async (req, res, next) => {
       confidence: mealData.detections[0]?.confidence ?? null,
       inference_time_ms: mealData.inference_time_ms ?? null,
       model_version: mealData.model_version || null,
-      llm_model: llmSummary ? 'nvidia/nemotron-3-ultra-550b-a55b' : null,
+      llm_model: llmSummary ? 'vyayamai-ai' : null,
       llm_summary: llmSummary
     });
   } catch (aiErr) {

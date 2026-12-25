@@ -119,6 +119,11 @@
 * **App Icon, Name & APK Branding**: Generated Android launcher icons (`ic_launcher.png` & `ic_launcher_round.png` across `mdpi`–`xxxhdpi`), updated `android/app/src/main/res/values/strings.xml` and `app.json` to **`VyayamAI`**, and standardized output APK name to **`VyayamAI-v3.2.0-release.apk`**.
 * **Daily Nemotron Tips (`daily_tips` table, `GET /api/tips/daily?role=client|trainer`)**: Generates 5 fresh daily fitness/coaching tips using `nvidia/nemotron-3-ultra-550b-a55b` once per day per role, caches them in Supabase PostgreSQL (`daily_tips`), serves the same daily set to all users, and refreshes automatically the next day. Wired into both `HomeScreen.js` and `TrainerDashboardScreen.js`.
 
+### Phase 14: Market-Readiness Merge (RN 0.79.2), Cold-Start Retry & Neutral AI Branding
+* **Integrated `origin/fix/market-readiness-v3.2` (`bc18998`)**: Fast-forwarded React 19.0 / React Native 0.79.2 upgrade, ARM-only `abiFilters` (shrinks APK from 250 MB to ~106 MB), 16KB ELF alignment, adaptive/monochrome launcher icons, `ErrorBoundary.js`, `secureStorage.js`, `appConfig.js`, and bulletproof R8 ProGuard rules.
+* **Cold-Start & Connection Reset Resilience (`src/api/client.js`, `macromate-backend/config/db.js`)**: Increased default timeout from `12s` → `25s` (`40s` for `FormData`) with automatic 1-time retry (900ms backoff) on timeout/network/`502`/`503`/`504` for safe `GET` and `/auth/*` requests. Enabled PostgreSQL `keepAlive: true`, `idleTimeoutMillis: 30000`, `connectionTimeoutMillis: 15000`.
+* **Removed User-Facing Model Branding**: Stripped all user-facing `Nemotron` text from `HomeScreen.js`, `TrainerDashboardScreen.js`, `RoleSelectionScreen.js`, `trainerApiRoutes.js`, and `nutritionController.js`, displaying neutral **DAILY AI TIP** / **DAILY COACHING TIPS** / **AI Wellness Briefing** labels and `'vyayamai-ai'` API model tags.
+
 ---
 
 ## 3. 🛠️ Tech Stack & Environment Specifications

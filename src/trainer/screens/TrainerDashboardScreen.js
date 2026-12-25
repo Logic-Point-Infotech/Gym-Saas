@@ -205,7 +205,7 @@ export default function TrainerDashboardScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               <Ionicons name="sparkles" size={18} color={colors.accent} />
               <Text style={{ fontSize: 12, fontWeight: 'bold', color: colors.accent, letterSpacing: 0.8 }}>
-                DAILY COACHING TIPS · NEMOTRON
+                DAILY COACHING TIPS
               </Text>
             </View>
             {dailyTips.slice(0, 3).map((tip, idx) => (

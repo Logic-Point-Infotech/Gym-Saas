@@ -727,7 +727,7 @@ router.get('/tips/daily', async (req, res) => {
       return res.json({
         date: today,
         role,
-        model: existing[0].model || NEMOTRON_MODEL_ID,
+        model: 'vyayamai-ai',
         cached: true,
         tips: existing.map(r => r.tip_text),
       });
@@ -737,7 +737,7 @@ router.get('/tips/daily', async (req, res) => {
       ? `Generate 5 unique, practical, science-backed daily coaching tips for personal trainers on ${today} covering client adherence, progressive overload, nutrition check-ins, recovery, and communication. Return ONLY a JSON array of 5 concise one-sentence strings.`
       : `Generate 5 unique, practical, science-backed daily fitness and nutrition tips for gym athletes on ${today} covering protein, hydration, sleep, resistance training, and consistency. Return ONLY a JSON array of 5 concise one-sentence strings.`;
 
-    const systemPrompt = 'You are Nemotron 3 Ultra 550B, an expert sports scientist and nutritionist. Output strictly a valid JSON array of 5 short actionable one-sentence strings with no markdown fences or extra text.';
+    const systemPrompt = 'You are VyayamAI Sports Science Assistant, an expert sports scientist and nutritionist. Output strictly a valid JSON array of 5 short actionable one-sentence strings with no markdown fences or extra text.';
 
     const rawOutput = await generateNemotronSummary(prompt, systemPrompt, 500);
     let tips = [];
@@ -764,7 +764,7 @@ router.get('/tips/daily', async (req, res) => {
         date: today,
         role,
         tips: [],
-        message: 'Daily Nemotron tips are temporarily unavailable.',
+        message: 'Daily AI tips are temporarily unavailable.',
       });
     }
 
@@ -780,13 +780,13 @@ router.get('/tips/daily', async (req, res) => {
     return res.json({
       date: today,
       role,
-      model: NEMOTRON_MODEL_ID,
+      model: 'vyayamai-ai',
       cached: false,
       tips,
     });
   } catch (err) {
     console.error(`[/tips/daily Error] ${err.message}`);
-    return res.status(500).json({ message: 'Failed to load daily Nemotron tips', tips: [] });
+    return res.status(500).json({ message: 'Failed to load daily AI tips', tips: [] });
   }
 });
 

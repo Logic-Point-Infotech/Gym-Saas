@@ -237,7 +237,7 @@ const HomeScreen = ({ navigation }) => {
       <View style={[styles.tipCard, { backgroundColor: theme.secondary + '1A', borderColor: theme.secondary }]}>
         <Icon name="lightbulb-on" size={24} color={theme.primary} />
         <View style={styles.tipContent}>
-          <Text style={[styles.tipTitle, { color: theme.primary }]}>DAILY AI TIP · NEMOTRON</Text>
+          <Text style={[styles.tipTitle, { color: theme.primary }]}>DAILY AI TIP</Text>
           <Text style={[styles.tipText, { color: theme.textPrimary }]}>{tipOfDay}</Text>
           {dailyTips.length > 1 && dailyTips.slice(1, 3).map((t, i) => (
             <Text key={i} style={[styles.tipText, { color: theme.textSecondary, marginTop: 4, fontSize: 12 }]}>• {t}</Text>

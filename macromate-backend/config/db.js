@@ -16,7 +16,10 @@ function getPool() {
     poolInstance = new Pool({
       connectionString: currentDbUrl,
       ssl: { rejectUnauthorized: false },
-      connectionTimeoutMillis: 10000,
+      connectionTimeoutMillis: 15000,
+      idleTimeoutMillis: 30000,
+      keepAlive: true,
+      max: 10,
     });
     poolInstance.on('error', (err) => {
       console.error('Unexpected error on idle PostgreSQL client:', err.message);
