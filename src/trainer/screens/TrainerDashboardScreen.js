@@ -34,6 +34,7 @@ export default function TrainerDashboardScreen() {
   });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [dailyTips, setDailyTips] = useState([]);
   const [toast, setToast] = useState({ visible: false, message: '', type: 'success' });
 
   const { dailyBriefing, briefingLoading, fetchDailyBriefing } = useAI();
@@ -45,9 +46,10 @@ export default function TrainerDashboardScreen() {
       return;
     }
     try {
-      const [statsRes, historyRes] = await Promise.all([
+      const [statsRes, historyRes, tipsRes] = await Promise.all([
         client.get(`/trainer/dashboard-stats?trainer_id=${trainerId}`).catch(() => null),
-        client.get(`/trainer/history/${trainerId}`).catch(() => null)
+        client.get(`/trainer/history/${trainerId}`).catch(() => null),
+        client.get('/tips/daily?role=trainer').catch(() => null)
       ]);
 
       if (statsRes?.data) {
@@ -55,6 +57,9 @@ export default function TrainerDashboardScreen() {
       }
       if (historyRes?.data) {
         setHistoryData(historyRes.data);
+      }
+      if (Array.isArray(tipsRes?.data?.tips)) {
+        setDailyTips(tipsRes.data.tips);
       }
     } catch (e) {
       console.warn('[Trainer Dashboard Fetch Error]', e.message);
@@ -191,6 +196,23 @@ export default function TrainerDashboardScreen() {
               <Text style={styles.statVal}>{stats.upcomingAppointmentsCount}</Text>
               <Text style={styles.statLbl}>UPCOMING SESSIONS</Text>
             </View>
+          </View>
+        )}
+
+        {/* Daily AI Coaching Tips (Nemotron) */}
+        {dailyTips.length > 0 && (
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.accent, marginTop: 18 }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <Ionicons name="sparkles" size={18} color={colors.accent} />
+              <Text style={{ fontSize: 12, fontWeight: 'bold', color: colors.accent, letterSpacing: 0.8 }}>
+                DAILY COACHING TIPS · NEMOTRON
+              </Text>
+            </View>
+            {dailyTips.slice(0, 3).map((tip, idx) => (
+              <Text key={idx} style={{ fontSize: 13, color: colors.heading, lineHeight: 18, marginBottom: idx < 2 ? 6 : 0 }}>
+                • {tip}
+              </Text>
+            ))}
           </View>
         )}
 

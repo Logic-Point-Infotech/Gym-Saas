@@ -11,26 +11,16 @@ import { getWorkoutHistory } from '../api/workoutApi';
 import { getCurrentMembership } from '../api/membershipApi';
 import CalorieRing from '../components/CalorieRing';
 import MacroCard from '../components/MacroCard';
+import GymLogo from '../components/GymLogo';
+import client from '../api/client';
 import { STORAGE_KEYS, safeParseJson, safeFormatFoods } from '../utils/helpers';
 import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
-
-const TIPS = [
-  "Consistency is more important than intensity.",
-  "Drink at least 3-4 liters of water daily.",
-  "Prioritize protein in every meal.",
-  "Rest is where the muscle grows, not just the gym.",
-  "Track your progress, not just your weight.",
-  "Avoid processed sugars to reduce inflammation.",
-  "Focus on form over lifting heavy weights.",
-  "Fiber is your friend for digestion and fullness.",
-  "A 10-minute walk after meals aids digestion.",
-  "Sleep 7-8 hours for optimal hormonal balance."
-];
 
 const HomeScreen = ({ navigation }) => {
   const { theme } = useTheme();
   const [user, setUser] = useState(null);
   const [data, setData] = useState({ profile: null, nutrition: null, workoutHistory: [], membership: null });
+  const [dailyTips, setDailyTips] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -43,13 +33,17 @@ const HomeScreen = ({ navigation }) => {
 
   const fetchData = async () => {
     try {
-      const [profile, nutrition, workoutHistory, membership] = await Promise.all([
+      const [profile, nutrition, workoutHistory, membership, tipsRes] = await Promise.all([
         getProfile().catch(() => null),
         getTodayLog().catch(() => null),
         getWorkoutHistory().catch(() => []),
-        getCurrentMembership().catch(() => null)
+        getCurrentMembership().catch(() => null),
+        client.get('/tips/daily?role=client').catch(() => null)
       ]);
       setData({ profile, nutrition, workoutHistory: workoutHistory || [], membership });
+      if (Array.isArray(tipsRes?.data?.tips)) {
+        setDailyTips(tipsRes.data.tips);
+      }
       setError('');
     } catch (err) {
       setError(err.message);
@@ -79,7 +73,7 @@ const HomeScreen = ({ navigation }) => {
     );
   }
 
-  const tipOfDay = TIPS[new Date().getDay()];
+  const tipOfDay = dailyTips.length > 0 ? dailyTips[0] : 'Daily AI insight will appear here shortly.';
   const consumedKcal = data.nutrition?.total_calories || 0;
   const targetKcal = data.profile?.daily_calorie_target || 2200;
   const progress = Math.min(consumedKcal / targetKcal, 1);
@@ -115,15 +109,20 @@ const HomeScreen = ({ navigation }) => {
     >
       {/* Header */}
       <View style={styles.header}>
-        <View>
-          <Text style={[styles.brandText, { color: theme.primary }]}>Vyayamai</Text>
-          <Text style={[styles.greeting, { color: theme.textSecondary }]}>Namaste,</Text>
-          <Text style={[styles.name, { color: theme.heading }]}>{data.profile?.name || user?.name || 'Athlete'}</Text>
-          <View style={styles.statusRow}>
-            <View style={[styles.liveDot, { backgroundColor: isRecruited ? '#4CAF50' : '#FF9800' }]} />
-            <Text style={[styles.liveText, { color: isRecruited ? '#4CAF50' : '#FF9800' }]}>
-              {isRecruited ? `Member ID: ${memberId}` : `Pending Recruitment (${memberId})`}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+          <GymLogo logoUrl={isRecruited ? (data.profile?.gym_logo_url || user?.gym_logo_url) : null} size={46} borderRadius={12} />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.brandText, { color: theme.primary }]} numberOfLines={1}>
+              {isRecruited && (data.profile?.gym_name || data.profile?.gymName) ? (data.profile?.gym_name || data.profile?.gymName) : 'VyayamAI'}
             </Text>
+            <Text style={[styles.greeting, { color: theme.textSecondary }]}>Namaste,</Text>
+            <Text style={[styles.name, { color: theme.heading }]} numberOfLines={1}>{data.profile?.name || user?.name || 'Athlete'}</Text>
+            <View style={styles.statusRow}>
+              <View style={[styles.liveDot, { backgroundColor: isRecruited ? '#4CAF50' : '#FF9800' }]} />
+              <Text style={[styles.liveText, { color: isRecruited ? '#4CAF50' : '#FF9800' }]}>
+                {isRecruited ? `Member ID: ${memberId}` : `Pending Recruitment (${memberId})`}
+              </Text>
+            </View>
           </View>
         </View>
         <TouchableOpacity onPress={() => navigation.navigate('Notifications')}>
@@ -234,12 +233,15 @@ const HomeScreen = ({ navigation }) => {
         </View>
       </View>
 
-      {/* Daily Fitness Tip */}
+      {/* Daily AI Fitness Tips (Nemotron) */}
       <View style={[styles.tipCard, { backgroundColor: theme.secondary + '1A', borderColor: theme.secondary }]}>
         <Icon name="lightbulb-on" size={24} color={theme.primary} />
         <View style={styles.tipContent}>
-          <Text style={[styles.tipTitle, { color: theme.primary }]}>DAILY FITNESS TIP</Text>
+          <Text style={[styles.tipTitle, { color: theme.primary }]}>DAILY AI TIP · NEMOTRON</Text>
           <Text style={[styles.tipText, { color: theme.textPrimary }]}>{tipOfDay}</Text>
+          {dailyTips.length > 1 && dailyTips.slice(1, 3).map((t, i) => (
+            <Text key={i} style={[styles.tipText, { color: theme.textSecondary, marginTop: 4, fontSize: 12 }]}>• {t}</Text>
+          ))}
         </View>
       </View>
 

@@ -3,6 +3,7 @@ const router = express.Router();
 const db = require('../config/db');
 const crypto = require('crypto');
 const { protect } = require('../middlewares/authMiddleware');
+const { generateNemotronSummary, NEMOTRON_MODEL_ID } = require('../utils/nemotronLlmService');
 
 function generateCuid() {
   return 'c' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex');
@@ -704,6 +705,88 @@ router.patch('/trainer/workouts/:id/approve', protect, async (req, res) => {
   } catch (err) {
     console.error(`[PATCH /trainer/workouts/:id/approve Error] ${err.message}`);
     return res.status(500).json({ message: 'Failed to approve workout plan' });
+  }
+});
+
+// --- DAILY NEMOTRON TIPS (SHARED ACROSS ALL USERS PER DAY, STORED IN DB) ---
+router.get('/tips/daily', async (req, res) => {
+  try {
+    const rawRole = String(req.query.role || 'client').toLowerCase();
+    const role = rawRole === 'trainer' ? 'trainer' : 'client';
+    const today = new Date().toISOString().split('T')[0];
+
+    const [existing] = await db.query(
+      `SELECT tip_index, tip_text, model, created_at
+       FROM daily_tips
+       WHERE tip_date = ?::date AND role = ?
+       ORDER BY tip_index ASC`,
+      [today, role]
+    );
+
+    if (existing && existing.length > 0) {
+      return res.json({
+        date: today,
+        role,
+        model: existing[0].model || NEMOTRON_MODEL_ID,
+        cached: true,
+        tips: existing.map(r => r.tip_text),
+      });
+    }
+
+    const prompt = role === 'trainer'
+      ? `Generate 5 unique, practical, science-backed daily coaching tips for personal trainers on ${today} covering client adherence, progressive overload, nutrition check-ins, recovery, and communication. Return ONLY a JSON array of 5 concise one-sentence strings.`
+      : `Generate 5 unique, practical, science-backed daily fitness and nutrition tips for gym athletes on ${today} covering protein, hydration, sleep, resistance training, and consistency. Return ONLY a JSON array of 5 concise one-sentence strings.`;
+
+    const systemPrompt = 'You are Nemotron 3 Ultra 550B, an expert sports scientist and nutritionist. Output strictly a valid JSON array of 5 short actionable one-sentence strings with no markdown fences or extra text.';
+
+    const rawOutput = await generateNemotronSummary(prompt, systemPrompt, 500);
+    let tips = [];
+    try {
+      const jsonMatch = String(rawOutput || '').match(/\[[\s\S]*\]/);
+      if (jsonMatch) {
+        const parsed = JSON.parse(jsonMatch[0]);
+        if (Array.isArray(parsed)) {
+          tips = parsed.map(t => String(t).trim()).filter(Boolean).slice(0, 5);
+        }
+      }
+    } catch (e) {}
+
+    if (tips.length === 0) {
+      tips = String(rawOutput || '')
+        .split('\n')
+        .map(line => line.replace(/^[\s\d\.\-\•\*]+/, '').trim())
+        .filter(line => line.length >= 15 && line.length <= 220)
+        .slice(0, 5);
+    }
+
+    if (tips.length === 0) {
+      return res.status(503).json({
+        date: today,
+        role,
+        tips: [],
+        message: 'Daily Nemotron tips are temporarily unavailable.',
+      });
+    }
+
+    for (let i = 0; i < tips.length; i++) {
+      await db.query(
+        `INSERT INTO daily_tips (tip_date, role, tip_index, tip_text, model)
+         VALUES (?::date, ?, ?, ?, ?)
+         ON CONFLICT (tip_date, role, tip_index) DO NOTHING`,
+        [today, role, i, tips[i], NEMOTRON_MODEL_ID]
+      ).catch(() => {});
+    }
+
+    return res.json({
+      date: today,
+      role,
+      model: NEMOTRON_MODEL_ID,
+      cached: false,
+      tips,
+    });
+  } catch (err) {
+    console.error(`[/tips/daily Error] ${err.message}`);
+    return res.status(500).json({ message: 'Failed to load daily Nemotron tips', tips: [] });
   }
 });
 

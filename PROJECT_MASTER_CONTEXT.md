@@ -114,6 +114,11 @@
 * **Member Privacy & Approval Enforcement**: Added `GET/PUT /api/profile/consent`; `getWorkoutPlan` strictly filters `status = 'approved'`; `logMeal` persists `source`, `confidence`, and `is_estimate` (`Image Recognition Model` for MealAI scans).
 * **Trainer UI**: Upgraded `TrainerInsightsScreen.js` and `TrainerWorkoutsScreen.js` with consent/audit banners, `CONFIRMED` / `ESTIMATE` / `PENDING APPROVAL` / `APPROVED` badges, source tags, exercise picker modal, and **Approve & Publish** workflow.
 
+### Phase 13: Dynamic Gym Logo, Official VyayamAI Branding & Daily Nemotron Tips
+* **Dynamic Gym Logo + VyayamAI Fallback (`src/components/GymLogo.js`, `HomeScreen.js`, `TopNavBar.js`)**: Exposes `g.logo_url as gym_logo_url` from `GET /api/profile` and `GET /api/auth/me`. Both Client and Trainer headers render the recruited gym's logo in the top-left corner and automatically fall back to the official neon `V` VyayamAI logo (`src/assets/vyayamai_logo.jpg`) when unrecruited, after leaving a gym, or if the URL fails to load.
+* **App Icon, Name & APK Branding**: Generated Android launcher icons (`ic_launcher.png` & `ic_launcher_round.png` across `mdpi`–`xxxhdpi`), updated `android/app/src/main/res/values/strings.xml` and `app.json` to **`VyayamAI`**, and standardized output APK name to **`VyayamAI-v3.2.0-release.apk`**.
+* **Daily Nemotron Tips (`daily_tips` table, `GET /api/tips/daily?role=client|trainer`)**: Generates 5 fresh daily fitness/coaching tips using `nvidia/nemotron-3-ultra-550b-a55b` once per day per role, caches them in Supabase PostgreSQL (`daily_tips`), serves the same daily set to all users, and refreshes automatically the next day. Wired into both `HomeScreen.js` and `TrainerDashboardScreen.js`.
+
 ---
 
 ## 3. 🛠️ Tech Stack & Environment Specifications

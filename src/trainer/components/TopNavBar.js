@@ -1,21 +1,41 @@
 // src/trainer/components/TopNavBar.js
-import React from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../theme/colors';
+import { AuthContext } from '../../context/AuthContext';
+import { getProfile } from '../../api/profileApi';
+import GymLogo from '../../components/GymLogo';
 
 export default function TopNavBar({ onSwitchRole }) {
   const insets = useSafeAreaInsets();
+  const { user } = useContext(AuthContext);
+  const [gymLogoUrl, setGymLogoUrl] = useState(user?.gym_logo_url || null);
+  const [gymName, setGymName] = useState(user?.gym_name || null);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const prof = await getProfile().catch(() => null);
+        if (active && prof) {
+          setGymLogoUrl(prof.gym_id ? (prof.gym_logo_url || null) : null);
+          setGymName(prof.gym_id ? (prof.gym_name || null) : null);
+        }
+      } catch (e) {}
+    })();
+    return () => { active = false; };
+  }, [user?.id, user?.gym_id]);
 
   return (
     <View style={[styles.navbar, { paddingTop: insets.top + 8 }]}>
       <View style={styles.inner}>
         <View style={styles.logoRow}>
-          <View style={styles.logoIcon}>
-            <Ionicons name="flash" size={16} color={colors.onPrimary} />
-          </View>
-          <Text style={styles.logoText}>ZENITH TRAINER</Text>
+          <GymLogo logoUrl={gymLogoUrl} size={34} borderRadius={10} />
+          <Text style={styles.logoText} numberOfLines={1}>
+            {gymName ? gymName.toUpperCase() : 'VYAYAMAI'}
+          </Text>
         </View>
 
         <View style={styles.rightRow}>

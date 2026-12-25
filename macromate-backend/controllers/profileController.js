@@ -10,7 +10,7 @@ const getProfile = async (req, res, next) => {
 
     const [rows] = await db.query(
       `SELECT u.id, u.name, u.email, u.phone, u.avatar_url as profile_photo_url, u.member_id, u.role, u.gym_id,
-              g.name as gym_name,
+              g.name as gym_name, g.logo_url as gym_logo_url,
               cp.age, cp.gender, cp.height_cm, cp.weight_kg, cp.bmi, cp.fitness_goal,
               cp.dietary_preference, cp.activity_level, cp.daily_calorie_target,
               m.status as membership_status, m."planName" as plan_name,
@@ -37,6 +37,7 @@ const getProfile = async (req, res, next) => {
         gym_id: u.gym_id || null,
         gym_name: gymName,
         gymName: gymName,
+        gym_logo_url: u.gym_id ? (u.gym_logo_url || null) : null,
         phone: u.phone || '',
         plan_name: u.plan_name || null,
         trainer_id: hasTrainer ? u.trainer_id : null,

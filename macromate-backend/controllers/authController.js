@@ -289,7 +289,7 @@ const getMe = async (req, res, next) => {
     }
 
     const [rows] = await db.query(
-      `SELECT u.id, u.name, u.email, u.role, u.member_id, u.gym_id, g.name as gym_name,
+      `SELECT u.id, u.name, u.email, u.role, u.member_id, u.gym_id, g.name as gym_name, g.logo_url as gym_logo_url,
               cp.age, cp.gender, cp.height_cm, cp.weight_kg, cp.bmi, cp.fitness_goal,
               tp.specialization, tp.experience_years, tp.bio
        FROM users u
@@ -309,6 +309,7 @@ const getMe = async (req, res, next) => {
           gym_id: u.gym_id || null,
           gym_name: u.gym_name || (u.gym_id ? 'Active Gym' : null),
           gymName: u.gym_name || (u.gym_id ? 'Active Gym' : null),
+          gym_logo_url: u.gym_id ? (u.gym_logo_url || null) : null,
         },
       });
     }
