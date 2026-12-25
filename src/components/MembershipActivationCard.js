@@ -14,7 +14,7 @@ const MembershipActivationCard = ({ featureName = 'this feature', onActivate }) 
       </View>
       <Text style={[styles.title, { color: theme.heading }]}>Membership Activation Required</Text>
       <Text style={[styles.body, { color: theme.textSecondary }]}>
-        Please activate your Vyayamai membership to unlock {featureName}, personalized AI tracking, workout routines, and trainer interactions.
+        Please activate your VyayamAI membership to unlock {featureName}, personalized AI tracking, workout routines, and trainer interactions.
       </Text>
       <TouchableOpacity
         style={[styles.button, { backgroundColor: theme.primary }]}

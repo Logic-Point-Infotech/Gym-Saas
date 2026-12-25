@@ -1,9 +1,26 @@
 // src/utils/helpers.js
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
 export const STORAGE_KEYS = {
+  TOKEN: 'vyayamai_token',
+  USER: 'vyayamai_user',
+  ACTIVE_ROLE: 'vyayamai_active_role',
+};
+
+export const LEGACY_STORAGE_KEYS = {
   TOKEN: 'macromate_token',
   USER: 'macromate_user',
+  ACTIVE_ROLE: 'macromate_active_role',
+};
+
+export const validateEmail = (email) => {
+  const trimmed = String(email || '').trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+};
+
+export const validatePassword = (password) => {
+  if (!password || String(password).length < 8) {
+    return 'Password must be at least 8 characters long.';
+  }
+  return null;
 };
 
 export const safeParseJson = (value, fallback = null) => {
@@ -50,14 +67,15 @@ export const calculateBMI = (weight, heightCm) => {
 
 export const getTimeAgo = (dateString) => {
   const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return 'just now';
   const now = new Date();
-  const seconds = Math.floor((now - date) / 1000);
+  const seconds = Math.max(0, Math.floor((now - date) / 1000));
 
   let interval = Math.floor(seconds / 31536000);
-  if (interval > 1) return `${interval}y ago`;
+  if (interval >= 1) return `${interval}y ago`;
 
   interval = Math.floor(seconds / 2592000);
-  if (interval > 1) return `${interval}mo ago`;
+  if (interval >= 1) return `${interval}mo ago`;
 
   interval = Math.floor(seconds / 86400);
   if (interval >= 1) return `${interval}d ago`;

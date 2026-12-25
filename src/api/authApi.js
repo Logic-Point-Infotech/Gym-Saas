@@ -34,6 +34,16 @@ export const resetPasswordApi = async (email, token, new_password) => {
   return response.data;
 };
 
+export const changePasswordApi = async (current_password, new_password) => {
+  const response = await client.post('/auth/change-password', { current_password, new_password });
+  return response.data;
+};
+
+export const deleteAccountApi = async (password) => {
+  const response = await client.post('/auth/account/delete', { password });
+  return response.data;
+};
+
 export const verifyEmailApi = async (email, code) => {
   const response = await client.post('/auth/verify-email', { email, code });
   return response.data;

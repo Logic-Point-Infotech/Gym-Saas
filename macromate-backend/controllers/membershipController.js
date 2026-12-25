@@ -100,7 +100,7 @@ const selectMembership = async (req, res, next) => {
 
     let plan = plans && plans.length > 0 ? plans[0] : null;
     let includesTrainer = false;
-    let planName = 'Vyayamai Gym Membership';
+    let planName = 'VyayamAI Gym Membership';
     let planPrice = 2999;
     let durationMonths = 1;
 

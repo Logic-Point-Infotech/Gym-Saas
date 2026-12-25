@@ -1,12 +1,15 @@
 // src/screens/ProfileScreen.js
 import React, { useState, useEffect, useContext } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, Modal, TextInput } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, Modal, TextInput, Linking } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
 import { getProfile, updateProfile } from '../api/profileApi';
+import { changePasswordApi, deleteAccountApi } from '../api/authApi';
 import { getCurrentMembership } from '../api/membershipApi';
 import { AuthContext } from '../context/AuthContext';
 import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
+import { validatePassword } from '../utils/helpers';
+import APP_CONFIG from '../config/appConfig';
 
 const ProfileScreen = ({ navigation }) => {
   const { theme } = useTheme();
@@ -15,6 +18,13 @@ const ProfileScreen = ({ navigation }) => {
   const [membership, setMembership] = useState(null);
   const [loading, setLoading] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
+  const [passwordModalVisible, setPasswordModalVisible] = useState(false);
+  const [deleteModalVisible, setDeleteModalVisible] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
+  const [submittingAction, setSubmittingAction] = useState(false);
 
   // Edit Form State
   const [editData, setEditData] = useState({
@@ -50,7 +60,7 @@ const ProfileScreen = ({ navigation }) => {
   }, []);
 
   const handleLogout = async () => {
-    Alert.alert('Logout', 'Are you sure you want to sign out of Vyayamai?', [
+    Alert.alert('Logout', 'Are you sure you want to sign out of VyayamAI?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Logout',
@@ -59,6 +69,55 @@ const ProfileScreen = ({ navigation }) => {
         }
       }
     ]);
+  };
+
+  const handleChangePassword = async () => {
+    if (!currentPassword || !newPassword || !confirmNewPassword) {
+      Alert.alert('Missing Fields', 'Please fill in all password fields.');
+      return;
+    }
+    const pwdErr = validatePassword(newPassword);
+    if (pwdErr) {
+      Alert.alert('Weak Password', pwdErr);
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      Alert.alert('Mismatch', 'New passwords do not match.');
+      return;
+    }
+    try {
+      setSubmittingAction(true);
+      await changePasswordApi(currentPassword, newPassword);
+      setPasswordModalVisible(false);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      Alert.alert('Success', 'Your password has been updated.');
+    } catch (err) {
+      Alert.alert('Error', err.message || 'Unable to change password.');
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!deletePassword) {
+      Alert.alert('Password Required', 'Please enter your password to confirm permanent deletion.');
+      return;
+    }
+    try {
+      setSubmittingAction(true);
+      await deleteAccountApi(deletePassword);
+      setDeleteModalVisible(false);
+      setDeletePassword('');
+      Alert.alert('Account Deleted', 'Your VyayamAI account and personal health data have been permanently deleted.', [
+        { text: 'OK', onPress: () => logout() },
+      ]);
+    } catch (err) {
+      Alert.alert('Deletion Failed', err.message || 'Unable to delete account.');
+    } finally {
+      setSubmittingAction(false);
+    }
   };
 
   const handleUpdateMetrics = async () => {
@@ -118,14 +177,14 @@ const ProfileScreen = ({ navigation }) => {
         <View style={styles.memberIdRow}>
           <Icon name="fingerprint" size={16} color={theme.textSecondary} />
           <Text style={[styles.memberIdLabel, { color: theme.textSecondary }]}> CLIENT ID </Text>
-          <Text style={[styles.memberIdVal, { color: theme.primary }]}>{user?.member_id || 'VM-2026-00001'}</Text>
+          <Text style={[styles.memberIdVal, { color: theme.primary }]}>{user?.member_id || '—'}</Text>
         </View>
 
         <View style={[styles.avatarBox, { borderColor: theme.primary }]}>
           <Icon name="account" size={60} color={theme.primary} />
         </View>
         <Text style={[styles.name, { color: theme.heading }]}>{user?.name || 'Athlete'}</Text>
-        <Text style={[styles.email, { color: theme.textSecondary }]}>{user?.email || 'client@vyayamai.com'}</Text>
+        <Text style={[styles.email, { color: theme.textSecondary }]}>{user?.email || ''}</Text>
 
         <View style={[styles.badge, { backgroundColor: statusColor + '22', borderColor: statusColor }]}>
           <Text style={[styles.badgeText, { color: statusColor }]}>
@@ -157,15 +216,15 @@ const ProfileScreen = ({ navigation }) => {
         <View style={styles.grid}>
           <View style={[styles.gridItem, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Text style={[styles.gridLabel, { color: theme.textSecondary }]}>BMI</Text>
-            <Text style={[styles.gridVal, { color: theme.heading }]}>{user?.bmi || '22.0'}</Text>
+            <Text style={[styles.gridVal, { color: theme.heading }]}>{user?.bmi || '—'}</Text>
           </View>
           <View style={[styles.gridItem, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Text style={[styles.gridLabel, { color: theme.textSecondary }]}>WEIGHT</Text>
-            <Text style={[styles.gridVal, { color: theme.heading }]}>{user?.weight_kg || '70.0'} kg</Text>
+            <Text style={[styles.gridVal, { color: theme.heading }]}>{user?.weight_kg ? `${user.weight_kg} kg` : '—'}</Text>
           </View>
           <View style={[styles.gridItem, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Text style={[styles.gridLabel, { color: theme.textSecondary }]}>HEIGHT</Text>
-            <Text style={[styles.gridVal, { color: theme.heading }]}>{user?.height_cm || '170'} cm</Text>
+            <Text style={[styles.gridVal, { color: theme.heading }]}>{user?.height_cm ? `${user.height_cm} cm` : '—'}</Text>
           </View>
         </View>
 
@@ -208,13 +267,118 @@ const ProfileScreen = ({ navigation }) => {
 
         <TouchableOpacity style={[styles.actionBtn, { backgroundColor: theme.surface, borderColor: theme.border }]} onPress={() => navigation.navigate('BloodReport')}>
           <Icon name="file-document-outline" size={20} color={theme.primary} style={{ marginRight: 8 }} />
-          <Text style={[styles.actionBtnText, { color: theme.textPrimary }]}>Blood Report Medical AI</Text>
+          <Text style={[styles.actionBtnText, { color: theme.textPrimary }]}>Blood Report Lab Summary</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={[styles.logoutBtn, { borderColor: theme.error }]} onPress={handleLogout}>
-          <Text style={[styles.logoutText, { color: theme.error }]}>Sign Out of Vyayamai</Text>
+        <TouchableOpacity style={[styles.actionBtn, { backgroundColor: theme.surface, borderColor: theme.border }]} onPress={() => setPasswordModalVisible(true)}>
+          <Icon name="lock-reset" size={20} color={theme.primary} style={{ marginRight: 8 }} />
+          <Text style={[styles.actionBtnText, { color: theme.textPrimary }]}>Change Password</Text>
         </TouchableOpacity>
+
+        {/* Legal & Support Section */}
+        <View style={[styles.infoList, { backgroundColor: theme.surface, borderColor: theme.border, marginTop: 20 }]}>
+          <TouchableOpacity style={styles.infoRow} onPress={() => Linking.openURL(APP_CONFIG.LEGAL_URLS.PRIVACY_POLICY)}>
+            <Icon name="shield-lock-outline" size={20} color={theme.primary} />
+            <Text style={[styles.infoText, { color: theme.textPrimary, flex: 1 }]}>Privacy Policy</Text>
+            <Icon name="open-in-new" size={16} color={theme.textSecondary} />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.infoRow} onPress={() => Linking.openURL(APP_CONFIG.LEGAL_URLS.TERMS_OF_SERVICE)}>
+            <Icon name="file-document-check-outline" size={20} color={theme.primary} />
+            <Text style={[styles.infoText, { color: theme.textPrimary, flex: 1 }]}>Terms of Service</Text>
+            <Icon name="open-in-new" size={16} color={theme.textSecondary} />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.infoRow} onPress={() => Linking.openURL(`mailto:${APP_CONFIG.SUPPORT_EMAIL}?subject=VyayamAI%20Support`)}>
+            <Icon name="help-circle-outline" size={20} color={theme.primary} />
+            <Text style={[styles.infoText, { color: theme.textPrimary, flex: 1 }]}>Contact Support</Text>
+            <Icon name="chevron-right" size={18} color={theme.textSecondary} />
+          </TouchableOpacity>
+        </View>
+
+        <TouchableOpacity style={[styles.logoutBtn, { borderColor: theme.error }]} onPress={handleLogout}>
+          <Text style={[styles.logoutText, { color: theme.error }]}>Sign Out of VyayamAI</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.deleteAccountBtn} onPress={() => setDeleteModalVisible(true)}>
+          <Text style={[styles.deleteAccountText, { color: theme.textSecondary }]}>Delete Account Permanently</Text>
+        </TouchableOpacity>
+
+        <Text style={[styles.versionFooter, { color: theme.textSecondary }]}>
+          {APP_CONFIG.APP_NAME} · v{APP_CONFIG.APP_VERSION}
+        </Text>
       </View>
+
+      {/* Change Password Modal */}
+      <Modal visible={passwordModalVisible} transparent animationType="slide">
+        <View style={styles.modalBg}>
+          <View style={[styles.modalContent, { backgroundColor: theme.surface }]}>
+            <Text style={[styles.modalTitle, { color: theme.heading }]}>Change Password</Text>
+            <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Current Password</Text>
+            <TextInput
+              style={[styles.input, { borderColor: theme.border, color: theme.textPrimary }]}
+              value={currentPassword}
+              onChangeText={setCurrentPassword}
+              secureTextEntry
+              placeholder="Enter current password"
+              placeholderTextColor={theme.muted}
+            />
+            <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>New Password (min 8 chars)</Text>
+            <TextInput
+              style={[styles.input, { borderColor: theme.border, color: theme.textPrimary }]}
+              value={newPassword}
+              onChangeText={setNewPassword}
+              secureTextEntry
+              placeholder="Enter new password"
+              placeholderTextColor={theme.muted}
+            />
+            <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Confirm New Password</Text>
+            <TextInput
+              style={[styles.input, { borderColor: theme.border, color: theme.textPrimary }]}
+              value={confirmNewPassword}
+              onChangeText={setConfirmNewPassword}
+              secureTextEntry
+              placeholder="Re-enter new password"
+              placeholderTextColor={theme.muted}
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity onPress={() => setPasswordModalVisible(false)} style={styles.cancelBtn}>
+                <Text style={{ color: theme.textSecondary }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={handleChangePassword} disabled={submittingAction} style={[styles.saveBtn, { backgroundColor: theme.primary }]}>
+                <Text style={{ color: theme.onPrimary, fontWeight: 'bold' }}>{submittingAction ? 'Saving...' : 'Update'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Delete Account Confirmation Modal */}
+      <Modal visible={deleteModalVisible} transparent animationType="slide">
+        <View style={styles.modalBg}>
+          <View style={[styles.modalContent, { backgroundColor: theme.surface }]}>
+            <Text style={[styles.modalTitle, { color: theme.error }]}>Delete Account</Text>
+            <Text style={{ color: theme.textSecondary, fontSize: 13, lineHeight: 19, marginBottom: 16 }}>
+              This permanently deletes your VyayamAI account and personal health records. This action cannot be undone.
+            </Text>
+            <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Confirm Password</Text>
+            <TextInput
+              style={[styles.input, { borderColor: theme.border, color: theme.textPrimary }]}
+              value={deletePassword}
+              onChangeText={setDeletePassword}
+              secureTextEntry
+              placeholder="Enter your password"
+              placeholderTextColor={theme.muted}
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity onPress={() => setDeleteModalVisible(false)} style={styles.cancelBtn}>
+                <Text style={{ color: theme.textSecondary }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={handleDeleteAccount} disabled={submittingAction} style={[styles.saveBtn, { backgroundColor: theme.error }]}>
+                <Text style={{ color: '#FFFFFF', fontWeight: 'bold' }}>{submittingAction ? 'Deleting...' : 'Delete Permanently'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Edit Metrics Modal */}
       <Modal visible={modalVisible} transparent animationType="slide">
@@ -292,7 +456,10 @@ const styles = StyleSheet.create({
   input: { height: 50, borderWidth: 1, borderRadius: 10, paddingHorizontal: 16, marginBottom: 16 },
   modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 16, marginTop: 16 },
   cancelBtn: { padding: 12 },
-  saveBtn: { paddingHorizontal: 20, paddingVertical: 12, borderRadius: 10 }
+  saveBtn: { paddingHorizontal: 20, paddingVertical: 12, borderRadius: 10 },
+  deleteAccountBtn: { marginTop: 14, paddingVertical: 10, alignItems: 'center' },
+  deleteAccountText: { fontSize: 13, textDecorationLine: 'underline' },
+  versionFooter: { textAlign: 'center', fontSize: 11, marginTop: 12, opacity: 0.7 },
 });
 
 export default ProfileScreen;

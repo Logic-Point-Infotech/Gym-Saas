@@ -10,11 +10,14 @@ import {
   Platform,
   ScrollView,
   SafeAreaView,
+  Linking,
 } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import theme, { SIZES } from '../../constants/theme';
 import { registerUser } from '../../api/authApi';
 import { AuthContext } from '../../context/AuthContext';
+import { validateEmail, validatePassword } from '../../utils/helpers';
+import APP_CONFIG from '../../config/appConfig';
 
 const TrainerRegisterScreen = ({ navigation }) => {
   const { login } = useContext(AuthContext);
@@ -40,6 +43,7 @@ const TrainerRegisterScreen = ({ navigation }) => {
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [acceptedLegal, setAcceptedLegal] = useState(false);
 
   const validateStep1 = () => {
     setErrorMsg('');
@@ -50,12 +54,13 @@ const TrainerRegisterScreen = ({ navigation }) => {
       setErrorMsg('Please fill in all required account fields.');
       return false;
     }
-    if (!cleanEmail.includes('@')) {
+    if (!validateEmail(cleanEmail)) {
       setErrorMsg('Please enter a valid email address.');
       return false;
     }
-    if (password.length < 6) {
-      setErrorMsg('Password must be at least 6 characters long.');
+    const pwdErr = validatePassword(password);
+    if (pwdErr) {
+      setErrorMsg(pwdErr);
       return false;
     }
     if (password !== confirmPassword) {
@@ -68,6 +73,10 @@ const TrainerRegisterScreen = ({ navigation }) => {
   const handleRegister = async () => {
     setErrorMsg('');
     if (!validateStep1()) return;
+    if (!acceptedLegal) {
+      setErrorMsg('Please accept the Privacy Policy and Terms of Service to continue.');
+      return;
+    }
 
     setLoading(true);
     try {
@@ -109,22 +118,24 @@ const TrainerRegisterScreen = ({ navigation }) => {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           {/* Header Bar */}
-          <View style={styles.topRow}>
-            <TouchableOpacity style={styles.backBtn} onPress={() => step === 1 ? navigation.goBack() : setStep(1)}>
-              <MaterialCommunityIcons name="arrow-left" size={22} color={theme.primary} />
-              <Text style={[styles.backBtnText, { color: theme.primary }]}>{step === 1 ? 'Back to Login' : 'Step 1'}</Text>
-            </TouchableOpacity>
+          {step < 3 && (
+            <View style={styles.topRow}>
+              <TouchableOpacity style={styles.backBtn} onPress={() => step === 1 ? navigation.goBack() : setStep(1)}>
+                <MaterialCommunityIcons name="arrow-left" size={22} color={theme.primary} />
+                <Text style={[styles.backBtnText, { color: theme.primary }]}>{step === 1 ? 'Back to Login' : 'Step 1'}</Text>
+              </TouchableOpacity>
 
-            <View style={[styles.stepBadge, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
-              <Text style={[styles.stepBadgeText, { color: theme.primary }]}>STEP {step} OF 2</Text>
+              <View style={[styles.stepBadge, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
+                <Text style={[styles.stepBadgeText, { color: theme.primary }]}>STEP {step} OF 2</Text>
+              </View>
             </View>
-          </View>
+          )}
 
           {/* STEP 1: PERSONAL CREDENTIALS */}
           {step === 1 && (
             <View>
               <View style={styles.heroSection}>
-                <Text style={[styles.brandTitle, { color: theme.primary }]}>Vyayamai</Text>
+                <Text style={[styles.brandTitle, { color: theme.primary }]}>VyayamAI</Text>
                 <Text style={[styles.welcomeTitle, { color: theme.heading }]}>Register as Coach</Text>
                 <Text style={[styles.welcomeSub, { color: theme.textSecondary }]}>
                   Create your independent Trainer account to obtain your permanent Trainer ID (`VT-2026-TXXXX`).
@@ -187,7 +198,7 @@ const TrainerRegisterScreen = ({ navigation }) => {
                   <MaterialCommunityIcons name="lock-outline" size={20} color={theme.muted} style={styles.inputIcon} />
                   <TextInput
                     style={[styles.input, { color: theme.textPrimary }]}
-                    placeholder="At least 6 characters"
+                    placeholder="At least 8 characters"
                     placeholderTextColor={theme.muted}
                     value={password}
                     onChangeText={setPassword}
@@ -286,6 +297,36 @@ const TrainerRegisterScreen = ({ navigation }) => {
                   />
                 </View>
 
+                {/* Legal Consent */}
+                <TouchableOpacity
+                  style={styles.legalConsentRow}
+                  onPress={() => setAcceptedLegal((v) => !v)}
+                  activeOpacity={0.8}
+                >
+                  <MaterialCommunityIcons
+                    name={acceptedLegal ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                    size={22}
+                    color={acceptedLegal ? theme.primary : theme.textSecondary}
+                  />
+                  <Text style={[styles.legalConsentText, { color: theme.textSecondary }]}>
+                    I agree to the{' '}
+                    <Text
+                      style={{ color: theme.primary, textDecorationLine: 'underline' }}
+                      onPress={() => Linking.openURL(APP_CONFIG.LEGAL_URLS.TERMS_OF_SERVICE)}
+                    >
+                      Terms of Service
+                    </Text>{' '}
+                    and{' '}
+                    <Text
+                      style={{ color: theme.primary, textDecorationLine: 'underline' }}
+                      onPress={() => Linking.openURL(APP_CONFIG.LEGAL_URLS.PRIVACY_POLICY)}
+                    >
+                      Privacy Policy
+                    </Text>
+                    .
+                  </Text>
+                </TouchableOpacity>
+
                 {/* Final Register Button */}
                 <TouchableOpacity
                   style={[styles.submitBtn, { backgroundColor: theme.primary, marginTop: 24 }, loading && { opacity: 0.7 }]}
@@ -312,7 +353,7 @@ const TrainerRegisterScreen = ({ navigation }) => {
               <MaterialCommunityIcons name="check-circle" size={72} color={theme.success} />
               <Text style={[styles.successTitle, { color: theme.heading }]}>Coach Profile Created! 🎉</Text>
               <Text style={[styles.successSub, { color: theme.textSecondary }]}>
-                Welcome to Vyayamai. Your permanent Trainer ID has been generated server-side and assigned to your account.
+                Welcome to VyayamAI. Your permanent Trainer ID has been generated server-side and assigned to your account.
               </Text>
 
               <View style={[styles.idCard, { backgroundColor: theme.surface, borderColor: theme.primary }]}>
@@ -367,7 +408,9 @@ const styles = StyleSheet.create({
   idCard: { width: '100%', padding: 20, borderRadius: 20, borderWidth: 1.5, alignItems: 'center', marginBottom: 28 },
   idLabel: { fontSize: 10, fontWeight: 'bold', letterSpacing: 1, marginBottom: 4 },
   idValue: { fontSize: 24, fontWeight: 'bold', letterSpacing: 1 },
-  idNote: { fontSize: 12, textAlign: 'center', marginTop: 10, lineHeight: 18 }
+  idNote: { fontSize: 12, textAlign: 'center', marginTop: 10, lineHeight: 18 },
+  legalConsentRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 18 },
+  legalConsentText: { flex: 1, fontSize: 12, lineHeight: 18 },
 });
 
 export default TrainerRegisterScreen;

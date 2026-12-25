@@ -1,6 +1,6 @@
 // src/hooks/useFoodAnalysis.js
 import { useState } from 'react';
-import { Alert, Platform, PermissionsAndroid } from 'react-native';
+import { Alert, Platform, PermissionsAndroid, Linking } from 'react-native';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 import { detectFoodOnDevice } from '../services/mealAiOnDevice';
 
@@ -31,7 +31,7 @@ const useFoodAnalysis = (onSuccess) => {
           PermissionsAndroid.PERMISSIONS.CAMERA,
           {
             title: 'Camera Permission Required',
-            message: 'Vyayamai needs access to your camera to scan and analyze your meals.',
+            message: 'VyayamAI needs access to your camera to scan and analyze your meals.',
             buttonNeutral: 'Ask Me Later',
             buttonNegative: 'Cancel',
             buttonPositive: 'OK',
@@ -53,7 +53,10 @@ const useFoodAnalysis = (onSuccess) => {
         Alert.alert(
           'Camera Permission Required',
           'Camera permission is needed to scan meals. Please enable it in Android Settings.',
-          [{ text: 'OK' }]
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+          ]
         );
         return;
       }

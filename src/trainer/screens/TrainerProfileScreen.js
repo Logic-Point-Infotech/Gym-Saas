@@ -1,13 +1,16 @@
 import React, { useState, useContext } from 'react';
 import {
   View, Text, ScrollView, StyleSheet,
-  TouchableOpacity,
+  TouchableOpacity, Linking, Modal, TextInput, Alert,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../theme/colors';
 import { Toast, ConfirmDialog } from '../components/UIKit';
 import { AuthContext } from '../../context/AuthContext';
+import { changePasswordApi, deleteAccountApi } from '../../api/authApi';
+import { validatePassword } from '../../utils/helpers';
+import APP_CONFIG from '../../config/appConfig';
 import LinearGradient from '../components/LinearGradient';
 
 export default function TrainerProfileScreen({ onSwitchRole }) {
@@ -15,12 +18,68 @@ export default function TrainerProfileScreen({ onSwitchRole }) {
   const { user, logout } = useContext(AuthContext);
 
   const [logoutDialog, setLogoutDialog] = useState(false);
+  const [passwordModal, setPasswordModal] = useState(false);
+  const [deleteModal, setDeleteModal] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState({ visible: false, message: '', type: 'success' });
   const showToast = (message, type = 'success') => setToast({ visible: true, message, type });
 
   const handleLogout = async () => {
     setLogoutDialog(false);
     await logout();
+  };
+
+  const handleChangePassword = async () => {
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      showToast('Please fill in all password fields.', 'error');
+      return;
+    }
+    const pwdErr = validatePassword(newPassword);
+    if (pwdErr) {
+      showToast(pwdErr, 'error');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showToast('New passwords do not match.', 'error');
+      return;
+    }
+    try {
+      setSubmitting(true);
+      await changePasswordApi(currentPassword, newPassword);
+      setPasswordModal(false);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      showToast('Password updated successfully.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Unable to update password.', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!deletePassword) {
+      showToast('Please enter your password to confirm.', 'error');
+      return;
+    }
+    try {
+      setSubmitting(true);
+      await deleteAccountApi(deletePassword);
+      setDeleteModal(false);
+      setDeletePassword('');
+      Alert.alert('Account Deleted', 'Your VyayamAI Trainer account has been permanently deleted.', [
+        { text: 'OK', onPress: () => logout() },
+      ]);
+    } catch (err) {
+      showToast(err.message || 'Unable to delete account.', 'error');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -40,7 +99,7 @@ export default function TrainerProfileScreen({ onSwitchRole }) {
               <Text style={styles.heroRole}>{user?.email}</Text>
               <View style={styles.heroBadge}>
                 <Ionicons name="card" size={11} color={colors.accent} />
-                <Text style={styles.heroBadgeText}>{user?.member_id || 'VM-2026-T0001'}</Text>
+                <Text style={styles.heroBadgeText}>{user?.member_id || '—'}</Text>
               </View>
             </View>
           </View>
@@ -79,13 +138,68 @@ export default function TrainerProfileScreen({ onSwitchRole }) {
           </TouchableOpacity>
         )}
 
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Account & Legal</Text>
+          <TouchableOpacity style={styles.infoRow} onPress={() => setPasswordModal(true)}>
+            <Text style={styles.infoVal}>Change Password</Text>
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.infoRow} onPress={() => Linking.openURL(APP_CONFIG.LEGAL_URLS.PRIVACY_POLICY)}>
+            <Text style={styles.infoVal}>Privacy Policy</Text>
+            <Ionicons name="open-outline" size={16} color={colors.textMuted} />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.infoRow} onPress={() => Linking.openURL(APP_CONFIG.LEGAL_URLS.TERMS_OF_SERVICE)}>
+            <Text style={styles.infoVal}>Terms of Service</Text>
+            <Ionicons name="open-outline" size={16} color={colors.textMuted} />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.infoRow} onPress={() => Linking.openURL(`mailto:${APP_CONFIG.SUPPORT_EMAIL}?subject=VyayamAI%20Trainer%20Support`)}>
+            <Text style={styles.infoVal}>Contact Support</Text>
+            <Ionicons name="mail-outline" size={16} color={colors.textMuted} />
+          </TouchableOpacity>
+        </View>
+
         <TouchableOpacity style={styles.logoutBtn} activeOpacity={0.8} onPress={() => setLogoutDialog(true)}>
           <Ionicons name="log-out-outline" size={19} color={colors.error} />
           <Text style={styles.logoutText}>Sign Out</Text>
         </TouchableOpacity>
 
-        <Text style={styles.versionText}>VyayamAI Trainer Portal · v2.4.1</Text>
+        <TouchableOpacity style={styles.deleteBtn} onPress={() => setDeleteModal(true)}>
+          <Text style={styles.deleteBtnText}>Delete Account Permanently</Text>
+        </TouchableOpacity>
+
+        <Text style={styles.versionText}>{APP_CONFIG.APP_NAME} Trainer Portal · v{APP_CONFIG.APP_VERSION}</Text>
       </ScrollView>
+
+      <Modal visible={passwordModal} transparent animationType="slide">
+        <View style={styles.modalBg}>
+          <View style={styles.modalCard}>
+            <Text style={styles.cardTitle}>Change Password</Text>
+            <TextInput style={styles.modalInput} placeholder="Current password" placeholderTextColor={colors.textMuted} secureTextEntry value={currentPassword} onChangeText={setCurrentPassword} />
+            <TextInput style={styles.modalInput} placeholder="New password (min 8 chars)" placeholderTextColor={colors.textMuted} secureTextEntry value={newPassword} onChangeText={setNewPassword} />
+            <TextInput style={styles.modalInput} placeholder="Confirm new password" placeholderTextColor={colors.textMuted} secureTextEntry value={confirmPassword} onChangeText={setConfirmPassword} />
+            <View style={styles.modalRow}>
+              <TouchableOpacity onPress={() => setPasswordModal(false)} style={styles.modalCancel}><Text style={{ color: colors.textSecondary }}>Cancel</Text></TouchableOpacity>
+              <TouchableOpacity onPress={handleChangePassword} disabled={submitting} style={styles.modalSave}><Text style={{ color: '#0A0A12', fontWeight: 'bold' }}>{submitting ? 'Saving...' : 'Update'}</Text></TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={deleteModal} transparent animationType="slide">
+        <View style={styles.modalBg}>
+          <View style={styles.modalCard}>
+            <Text style={[styles.cardTitle, { color: colors.error }]}>Delete Account</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 13, marginBottom: 14 }}>
+              This permanently deletes your VyayamAI Trainer account. Enter your password to confirm.
+            </Text>
+            <TextInput style={styles.modalInput} placeholder="Confirm password" placeholderTextColor={colors.textMuted} secureTextEntry value={deletePassword} onChangeText={setDeletePassword} />
+            <View style={styles.modalRow}>
+              <TouchableOpacity onPress={() => setDeleteModal(false)} style={styles.modalCancel}><Text style={{ color: colors.textSecondary }}>Cancel</Text></TouchableOpacity>
+              <TouchableOpacity onPress={handleDeleteAccount} disabled={submitting} style={[styles.modalSave, { backgroundColor: colors.error }]}><Text style={{ color: '#FFFFFF', fontWeight: 'bold' }}>{submitting ? 'Deleting...' : 'Delete'}</Text></TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <ConfirmDialog
         visible={logoutDialog}
@@ -119,4 +233,12 @@ const styles = StyleSheet.create({
   logoutBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: colors.errorContainer, borderRadius: 16, paddingVertical: 16, marginBottom: 14, borderWidth: 1, borderColor: 'rgba(244,67,54,0.2)' },
   logoutText: { fontSize: 16, fontWeight: 'bold', color: colors.error },
   versionText: { textAlign: 'center', fontSize: 11, color: colors.textMuted, marginBottom: 8 },
+  deleteBtn: { alignItems: 'center', paddingVertical: 10, marginBottom: 8 },
+  deleteBtnText: { fontSize: 12, color: colors.textMuted, textDecorationLine: 'underline' },
+  modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', padding: 20 },
+  modalCard: { backgroundColor: colors.surface, borderRadius: 20, padding: 20, borderWidth: 1, borderColor: colors.border },
+  modalInput: { height: 48, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 14, color: colors.heading, marginBottom: 12 },
+  modalRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 12, marginTop: 8 },
+  modalCancel: { padding: 12 },
+  modalSave: { backgroundColor: colors.accent, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 10 },
 });

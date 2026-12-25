@@ -76,7 +76,7 @@ const TrainerLoginScreen = ({ navigation }) => {
 
           {/* Hero Branding */}
           <View style={styles.heroSection}>
-            <Text style={[styles.brandTitle, { color: theme.primary }]}>Vyayamai</Text>
+            <Text style={[styles.brandTitle, { color: theme.primary }]}>VyayamAI</Text>
             <Text style={[styles.welcomeTitle, { color: theme.heading }]}>Welcome Back, Coach</Text>
             <Text style={[styles.welcomeSub, { color: theme.textSecondary }]}>
               Sign in to manage assigned gym athletes, publish workout split routines & track client progress.

@@ -14,8 +14,15 @@ const { generateApiKeyPair } = require('../utils/apiKeyGenerator');
  * POST /api/integration/gyms/register
  */
 const registerGym = async (req, res) => {
-  // 1. Verify Bootstrap Registration Secret (flexible header, bearer, or body inspection)
-  const bootstrapSecret = (process.env.GYM_REGISTRATION_BOOTSTRAP_SECRET || 'macromate_gym_bootstrap_secret_2026_xyz').trim();
+  // 1. Verify Bootstrap Registration Secret (requires env var, constant-time comparison)
+  const bootstrapSecret = (process.env.GYM_REGISTRATION_BOOTSTRAP_SECRET || '').trim();
+  if (!bootstrapSecret) {
+    console.error('[registerGym Error] GYM_REGISTRATION_BOOTSTRAP_SECRET environment variable is not configured.');
+    return res.status(500).json({
+      success: false,
+      message: 'Server configuration error: Gym registration secret is not configured.'
+    });
+  }
 
   let providedSecret = (
     req.headers['x-gym-registration-secret'] ||
@@ -31,7 +38,11 @@ const registerGym = async (req, res) => {
     providedSecret = req.headers.authorization.split(' ')[1].trim();
   }
 
-  if (!providedSecret || providedSecret !== bootstrapSecret) {
+  const secretMatches =
+    providedSecret.length === bootstrapSecret.length &&
+    crypto.timingSafeEqual(Buffer.from(providedSecret), Buffer.from(bootstrapSecret));
+
+  if (!providedSecret || !secretMatches) {
     console.warn(`[registerGym Warning] Unauthorized gym registration attempt with invalid bootstrap secret from IP ${req.ip}`);
     return res.status(401).json({
       success: false,

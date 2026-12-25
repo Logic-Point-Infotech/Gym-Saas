@@ -13,30 +13,46 @@ import {
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
 import { SIZES } from '../constants/theme';
-import { BLOOD_REPORT_INSIGHTS } from '../utils/mockData';
 import ReportInsightItem from '../components/ReportInsightItem';
 import { launchImageLibrary } from 'react-native-image-picker';
-import { uploadBloodReport, logHealthMetrics } from '../api/healthApi';
+import { uploadBloodReport, logHealthMetrics, getHealthMetrics } from '../api/healthApi';
 import { AuthContext } from '../context/AuthContext';
+import APP_CONFIG from '../config/appConfig';
 
 const HealthReportScreen = ({ navigation }) => {
   const { theme } = useTheme();
   const { user, logout } = useContext(AuthContext);
-  const [weight, setWeight] = useState('78.5');
-  const [height, setHeight] = useState('180');
-  const [bmi, setBmi] = useState('24.2');
+  const [weight, setWeight] = useState(user?.weight_kg ? String(user.weight_kg) : '');
+  const [height, setHeight] = useState(user?.height_cm ? String(user.height_cm) : '');
+  const [bmi, setBmi] = useState(user?.bmi ? String(user.bmi) : '—');
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadSuccess, setUploadSuccess] = useState(false);
   const [reportInsights, setReportInsights] = useState([]);
+  const [historyReports, setHistoryReports] = useState([]);
 
   const scrollViewRef = useRef(null);
 
-  const historyReports = [
-    { id: '1', title: 'Annual Checkup 2026.pdf', date: '12 Nov 2026', size: '2.4 MB' },
-    { id: '2', title: 'Blood Test_July.pdf', date: '15 Jul 2026', size: '1.1 MB' },
-  ];
+  useEffect(() => {
+    getHealthMetrics()
+      .then((res) => {
+        const list = Array.isArray(res) ? res : (res?.metrics || res?.data || []);
+        const reports = list
+          .filter((entry) => entry?.blood_report_json || entry?.notes)
+          .slice(0, 10)
+          .map((entry, idx) => ({
+            id: String(entry.id || idx),
+            title: entry.notes || 'Lab Wellness Summary',
+            date: entry.recorded_at || entry.created_at
+              ? new Date(entry.recorded_at || entry.created_at).toLocaleDateString()
+              : 'Recorded',
+            size: entry.weight_kg ? `${entry.weight_kg} kg` : 'Synced',
+          }));
+        setHistoryReports(reports);
+      })
+      .catch(() => setHistoryReports([]));
+  }, []);
 
   useEffect(() => {
     calculateBMI();
@@ -61,7 +77,7 @@ const HealthReportScreen = ({ navigation }) => {
     try {
       await logHealthMetrics({
         weight_kg: parsedWeight,
-        notes: 'Biometrics recorded via Health Centre'
+        notes: 'Biometrics recorded via Health Center'
       });
       Alert.alert('Success', 'Biometrics updated successfully in database.');
     } catch (e) {
@@ -72,6 +88,11 @@ const HealthReportScreen = ({ navigation }) => {
   const handleSelectFile = async () => {
     try {
       const result = await launchImageLibrary({ mediaType: 'photo', quality: 0.8 });
+      if (result.didCancel) return;
+      if (result.errorCode) {
+        Alert.alert('Selection Error', result.errorMessage || 'Unable to select document.');
+        return;
+      }
       if (result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
         setSelectedFile({
@@ -80,21 +101,9 @@ const HealthReportScreen = ({ navigation }) => {
           type: asset.type || 'image/jpeg'
         });
         setUploadSuccess(false);
-      } else {
-        setSelectedFile({
-          uri: 'file://health_report_2026.pdf',
-          name: 'Health_Report_2026.pdf',
-          type: 'application/pdf'
-        });
-        setUploadSuccess(false);
       }
     } catch (err) {
-      setSelectedFile({
-        uri: 'file://health_report_2026.pdf',
-        name: 'Health_Report_2026.pdf',
-        type: 'application/pdf'
-      });
-      setUploadSuccess(false);
+      Alert.alert('Selection Error', err.message || 'Unable to open photo picker.');
     }
   };
 
@@ -102,15 +111,26 @@ const HealthReportScreen = ({ navigation }) => {
     if (!selectedFile) return;
     setIsUploading(true);
     try {
-      await uploadBloodReport(selectedFile);
+      const res = await uploadBloodReport(selectedFile);
+      const rawInsights = res?.insights || res?.data?.insights;
       setIsUploading(false);
-      setUploadSuccess(true);
-      setReportInsights(BLOOD_REPORT_INSIGHTS);
-      setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 100);
+      if (rawInsights && typeof rawInsights === 'object') {
+        const mapped = Object.entries(rawInsights).map(([k, v], idx) => ({
+          id: String(idx),
+          name: k.replace(/_/g, ' ').toUpperCase(),
+          value: typeof v === 'object' ? `${v.value} ${v.unit || ''}`.trim() : String(v),
+          status: typeof v === 'object' ? v.status || 'Normal' : 'Normal',
+        }));
+        setReportInsights(mapped);
+        setUploadSuccess(true);
+        setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 100);
+      } else {
+        Alert.alert('Upload Failed', res?.message || 'Could not extract lab summary from this document.');
+      }
     } catch (err) {
       setIsUploading(false);
-      setUploadSuccess(true);
-      setReportInsights(BLOOD_REPORT_INSIGHTS);
+      setUploadSuccess(false);
+      Alert.alert('Service Unavailable', err.message || 'Unable to analyze report right now. Please try again later.');
     }
   };
 
@@ -129,7 +149,7 @@ const HealthReportScreen = ({ navigation }) => {
           <TouchableOpacity onPress={() => navigation.goBack()}>
             <MaterialCommunityIcons name="arrow-left" size={24} color={theme.primary} />
           </TouchableOpacity>
-          <Text style={[styles.appTitle, { color: theme.heading }]}>Vyayamai Health Centre</Text>
+          <Text style={[styles.appTitle, { color: theme.heading }]}>VyayamAI Health Center</Text>
           <View style={[styles.avatarSmall, { backgroundColor: theme.surface }]}>
             <MaterialCommunityIcons name="account" size={20} color={theme.textSecondary} />
           </View>
@@ -141,6 +161,12 @@ const HealthReportScreen = ({ navigation }) => {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {/* Wellness Disclaimer */}
+        <View style={[styles.disclaimerBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <MaterialCommunityIcons name="information-outline" size={18} color={theme.primary} />
+          <Text style={[styles.disclaimerText, { color: theme.textSecondary }]}>{APP_CONFIG.WELLNESS_DISCLAIMER}</Text>
+        </View>
+
         {/* Biometrics Management */}
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <Text style={[styles.cardTitle, { color: theme.heading }]}>Body Biometrics</Text>
@@ -164,9 +190,9 @@ const HealthReportScreen = ({ navigation }) => {
           </View>
         </View>
 
-        {/* Upload Medical Document */}
+        {/* Upload Health Document */}
         <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionTitle, { color: theme.heading }]}>Medical Document AI Upload</Text>
+          <Text style={[styles.sectionTitle, { color: theme.heading }]}>Lab Document Wellness Upload</Text>
           <MaterialCommunityIcons name="robot" size={20} color={theme.primary} />
         </View>
 
@@ -213,30 +239,33 @@ const HealthReportScreen = ({ navigation }) => {
           </View>
         )}
 
-        {/* Historical PDF Reports */}
+        {/* Historical Reports */}
         <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionTitle, { color: theme.heading, flex: 1 }]}>Stored Medical Documents</Text>
+          <Text style={[styles.sectionTitle, { color: theme.heading, flex: 1 }]}>Recent Health Records</Text>
           <TouchableOpacity style={styles.addReportBtn} onPress={handleSelectFile}>
             <MaterialCommunityIcons name="plus-circle" size={18} color={theme.primary} />
-            <Text style={[styles.addReportText, { color: theme.primary }]}>Upload PDF</Text>
+            <Text style={[styles.addReportText, { color: theme.primary }]}>Upload Report</Text>
           </TouchableOpacity>
         </View>
 
         <View style={styles.reportList}>
-          {historyReports.map(item => (
+          {historyReports.length === 0 ? (
+            <View style={[styles.historyItem, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <Text style={[styles.reportMeta, { color: theme.textSecondary, fontSize: 12 }]}>
+                No health records uploaded yet. Save your biometrics or upload a lab report above.
+              </Text>
+            </View>
+          ) : historyReports.map(item => (
             <View key={item.id} style={[styles.historyItem, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <View style={styles.reportMain}>
-                <View style={[styles.pdfIconContainer, { backgroundColor: theme.error + '1A' }]}>
-                  <MaterialCommunityIcons name="file-pdf-box" size={24} color={theme.error} />
+                <View style={[styles.pdfIconContainer, { backgroundColor: theme.primary + '1A' }]}>
+                  <MaterialCommunityIcons name="file-document-outline" size={24} color={theme.primary} />
                 </View>
                 <View>
                   <Text style={[styles.reportTitle, { color: theme.heading }]}>{item.title}</Text>
-                  <Text style={[styles.reportMeta, { color: theme.textSecondary }]}>Shared on {item.date} • {item.size}</Text>
+                  <Text style={[styles.reportMeta, { color: theme.textSecondary }]}>Recorded {item.date} • {item.size}</Text>
                 </View>
               </View>
-              <TouchableOpacity style={styles.downloadBtn}>
-                <MaterialCommunityIcons name="download" size={22} color={theme.textSecondary} />
-              </TouchableOpacity>
             </View>
           ))}
         </View>
@@ -301,6 +330,8 @@ const styles = StyleSheet.create({
   mainActionBtnText: { fontWeight: 'bold', fontSize: 16 },
   outlineActionBtn: { height: 52, borderRadius: 14, borderWidth: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
   outlineActionBtnText: { fontWeight: 'bold', fontSize: 16 },
+  disclaimerBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderRadius: 14, borderWidth: 1, marginBottom: 18 },
+  disclaimerText: { flex: 1, fontSize: 12, lineHeight: 17 },
 });
 
 export default HealthReportScreen;

@@ -1,0 +1,90 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+// Only bundle the 2 icon fonts actually used in VyayamAI (removes 17 unused fonts)
+project.ext.vectoricons = [
+    iconFontNames: [ 'Ionicons.ttf', 'MaterialCommunityIcons.ttf' ]
+]
+apply from: file("../../node_modules/react-native-vector-icons/fonts.gradle")
+
+react {
+    autolinkLibrariesWithApp()
+}
+
+def enableProguardInReleaseBuilds = true
+def enableShrinkResourcesInReleaseBuilds = true
+
+android {
+    ndkVersion rootProject.ext.ndkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    compileSdk rootProject.ext.compileSdkVersion
+
+    namespace "com.vyayamaiclientapp"
+    defaultConfig {
+        applicationId "com.vyayamaiclientapp"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 6
+        versionName "3.2.0"
+        resourceConfigurations += ["en"]
+    }
+
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+        release {
+            def storePath = System.getenv("VYAYAMAI_UPLOAD_STORE_FILE") ?: (project.hasProperty("VYAYAMAI_UPLOAD_STORE_FILE") ? VYAYAMAI_UPLOAD_STORE_FILE : null)
+            if (storePath) {
+                storeFile file(storePath)
+                storePassword System.getenv("VYAYAMAI_UPLOAD_STORE_PASSWORD") ?: VYAYAMAI_UPLOAD_STORE_PASSWORD
+                keyAlias System.getenv("VYAYAMAI_UPLOAD_KEY_ALIAS") ?: VYAYAMAI_UPLOAD_KEY_ALIAS
+                keyPassword System.getenv("VYAYAMAI_UPLOAD_KEY_PASSWORD") ?: VYAYAMAI_UPLOAD_KEY_PASSWORD
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled enableProguardInReleaseBuilds
+            shrinkResources enableShrinkResourcesInReleaseBuilds
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += [
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
+                "LICENSE-junit.txt",
+                "junit/**",
+                "org/mockito/**",
+                "META-INF/*.version"
+            ]
+        }
+        jniLibs {
+            // Required for Android 15+ 16 KB page alignment
+            useLegacyPackaging = false
+        }
+    }
+}
+
+dependencies {
+    implementation("com.facebook.react:react-android")
+    if (hermesEnabled.toBoolean()) {
+        implementation("com.facebook.react:hermes-android")
+    } else {
+        implementation jscFlavor
+    }
+}

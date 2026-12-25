@@ -54,15 +54,22 @@ function stripFileScheme(uri) {
   return uri.startsWith('file://') ? uri.replace('file://', '') : uri;
 }
 
-async function resolveAssetModel(androidAssetPath, localFilename, iosFilename, legacyFilename = null) {
+async function resolveAssetModel(androidAssetPath, localFilename, iosFilename, legacyFilenames = []) {
   if (Platform.OS === 'android') {
-    if (legacyFilename) {
-      const legacyPath = `${RNFS.DocumentDirectoryPath}/${legacyFilename}`;
-      if (await RNFS.exists(legacyPath)) {
-        await RNFS.unlink(legacyPath).catch(() => {});
+    const cacheDir = RNFS.CachesDirectoryPath || RNFS.DocumentDirectoryPath;
+    // Clean up any legacy copies stored in DocumentDirectoryPath so we don't duplicate 63MB on disk
+    const cleanupPaths = [
+      `${RNFS.DocumentDirectoryPath}/${localFilename}`,
+      ...legacyFilenames.map((name) => `${RNFS.DocumentDirectoryPath}/${name}`),
+      ...legacyFilenames.map((name) => `${cacheDir}/${name}`),
+    ];
+    for (const oldPath of cleanupPaths) {
+      if (oldPath !== `${cacheDir}/${localFilename}` && (await RNFS.exists(oldPath))) {
+        await RNFS.unlink(oldPath).catch(() => {});
       }
     }
-    const destPath = `${RNFS.DocumentDirectoryPath}/${localFilename}`;
+
+    const destPath = `${cacheDir}/${localFilename}`;
     if (await RNFS.exists(destPath)) {
       const stat = await RNFS.stat(destPath);
       if (Number(stat.size) > 0) {
@@ -89,14 +96,20 @@ export async function ensureMealAiSessions() {
   }
   if (loadPromise) return loadPromise;
 
+  const sessionOptions = {
+    graphOptimizationLevel: 'all',
+    intraOpNumThreads: 2,
+    interOpNumThreads: 1,
+  };
+
   loadPromise = (async () => {
     const [yoloPath, clsPath] = await Promise.all([
-      resolveAssetModel(ANDROID_YOLO_ASSET, LOCAL_YOLO_FILENAME, 'best.onnx', LEGACY_YOLO_FILENAME),
+      resolveAssetModel(ANDROID_YOLO_ASSET, LOCAL_YOLO_FILENAME, 'best.onnx', [LEGACY_YOLO_FILENAME]),
       resolveAssetModel(ANDROID_CLS_ASSET, LOCAL_CLS_FILENAME, 'classifier_best.onnx'),
     ]);
     const [yolo, cls] = await Promise.all([
-      InferenceSession.create(yoloPath),
-      InferenceSession.create(clsPath),
+      InferenceSession.create(yoloPath, sessionOptions),
+      InferenceSession.create(clsPath, sessionOptions),
     ]);
     cachedYoloSession = yolo;
     cachedClsSession = cls;
@@ -109,6 +122,18 @@ export async function ensureMealAiSessions() {
     loadPromise = null;
     throw new Error(`Failed to load on-device MealAI models: ${err.message || String(err)}`);
   }
+}
+
+export async function releaseMealAiSessions() {
+  const yolo = cachedYoloSession;
+  const cls = cachedClsSession;
+  cachedYoloSession = null;
+  cachedClsSession = null;
+  loadPromise = null;
+  await Promise.all([
+    yolo && typeof yolo.release === 'function' ? yolo.release().catch(() => {}) : Promise.resolve(),
+    cls && typeof cls.release === 'function' ? cls.release().catch(() => {}) : Promise.resolve(),
+  ]);
 }
 
 async function decodeResizedImage(imageUri) {

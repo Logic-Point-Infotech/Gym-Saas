@@ -10,9 +10,12 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Linking,
 } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { registerUser } from '../api/authApi';
+import { validateEmail, validatePassword } from '../utils/helpers';
+import APP_CONFIG from '../config/appConfig';
 import theme, { SIZES } from '../constants/theme';
 
 const RegisterScreen = ({ navigation }) => {
@@ -39,29 +42,34 @@ const RegisterScreen = ({ navigation }) => {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [acceptedLegal, setAcceptedLegal] = useState(false);
 
   const validateStep = (currentStep) => {
     setError('');
     if (currentStep === 1) {
       if (!name.trim() || !email.trim() || !password) {
-        setError('Please fill in all required fields');
+        setError('Please fill in all required fields.');
         return false;
       }
-      if (!email.includes('@')) {
-        setError('Please enter a valid email address');
+      if (!validateEmail(email)) {
+        setError('Please enter a valid email address.');
         return false;
       }
-      if (password.length < 6) {
-        setError('Password must be at least 6 characters');
+      const pwdErr = validatePassword(password);
+      if (pwdErr) {
+        setError(pwdErr);
         return false;
       }
       if (password !== confirmPassword) {
-        setError('Passwords do not match');
+        setError('Passwords do not match.');
         return false;
       }
     } else if (currentStep === 2) {
-      if (!age || !height || !weight) {
-        setError('Please enter valid age, height, and weight');
+      const a = parseInt(age, 10);
+      const h = parseFloat(height);
+      const w = parseFloat(weight);
+      if (!Number.isFinite(a) || a < 13 || a > 120 || !Number.isFinite(h) || h < 80 || h > 260 || !Number.isFinite(w) || w < 20 || w > 350) {
+        setError('Please enter realistic values for age, height (cm), and weight (kg).');
         return false;
       }
     }
@@ -80,14 +88,19 @@ const RegisterScreen = ({ navigation }) => {
   };
 
   const handleRegister = async () => {
+    if (!acceptedLegal) {
+      setError('Please accept the Privacy Policy and Terms of Service to continue.');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
       const data = await registerUser({
         name: name.trim(),
-        email: email.trim(),
+        email: email.trim().toLowerCase(),
+        phone: phone.trim(),
         password,
-        age: parseInt(age) || 25,
+        age: parseInt(age, 10) || 25,
         gender,
         height_cm: parseFloat(height) || 175,
         weight_kg: parseFloat(weight) || 72,
@@ -170,10 +183,10 @@ const RegisterScreen = ({ navigation }) => {
           {step === 1 && (
             <>
               <Text style={[styles.label, { color: theme.heading }]}>Full Name *</Text>
-              <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} placeholder="Marcus Vane" placeholderTextColor={theme.muted} value={name} onChangeText={setName} />
+              <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} placeholder="Aarav Sharma" placeholderTextColor={theme.muted} value={name} onChangeText={setName} />
 
               <Text style={[styles.label, { color: theme.heading }]}>Email Address *</Text>
-              <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} placeholder="marcus@macromate.com" placeholderTextColor={theme.muted} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" />
+              <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} placeholder="aarav@vyayamai.com" placeholderTextColor={theme.muted} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" />
 
               <Text style={[styles.label, { color: theme.heading }]}>Phone Number</Text>
               <TextInput style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]} placeholder="+91 9876543210" placeholderTextColor={theme.muted} value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
@@ -259,6 +272,37 @@ const RegisterScreen = ({ navigation }) => {
             </View>
           )}
 
+          {step === 4 && (
+            <TouchableOpacity
+              style={styles.legalConsentRow}
+              onPress={() => setAcceptedLegal((v) => !v)}
+              activeOpacity={0.8}
+            >
+              <MaterialCommunityIcons
+                name={acceptedLegal ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                size={22}
+                color={acceptedLegal ? theme.primary : theme.textSecondary}
+              />
+              <Text style={[styles.legalConsentText, { color: theme.textSecondary }]}>
+                I agree to the{' '}
+                <Text
+                  style={{ color: theme.primary, textDecorationLine: 'underline' }}
+                  onPress={() => Linking.openURL(APP_CONFIG.LEGAL_URLS.TERMS_OF_SERVICE)}
+                >
+                  Terms of Service
+                </Text>{' '}
+                and{' '}
+                <Text
+                  style={{ color: theme.primary, textDecorationLine: 'underline' }}
+                  onPress={() => Linking.openURL(APP_CONFIG.LEGAL_URLS.PRIVACY_POLICY)}
+                >
+                  Privacy Policy
+                </Text>
+                .
+              </Text>
+            </TouchableOpacity>
+          )}
+
           {error ? <Text style={[styles.errorText, { color: theme.error }]}>{error}</Text> : null}
 
           {step < 4 ? (
@@ -304,6 +348,8 @@ const styles = StyleSheet.create({
   errorText: { fontSize: 14, textAlign: 'center' },
   button: { height: 54, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginTop: 16 },
   buttonText: { fontSize: 18, fontWeight: 'bold' },
+  legalConsentRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
+  legalConsentText: { flex: 1, fontSize: 12, lineHeight: 18 },
 });
 
 export default RegisterScreen;

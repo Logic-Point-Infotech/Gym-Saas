@@ -1,7 +1,13 @@
 // src/context/AuthContext.js
 import React, { createContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { STORAGE_KEYS, safeParseJson } from '../utils/helpers';
+import { STORAGE_KEYS, LEGACY_STORAGE_KEYS, safeParseJson } from '../utils/helpers';
+import {
+  getAuthToken,
+  setAuthToken,
+  removeAuthToken,
+  getStoredItemWithMigration,
+} from '../utils/secureStorage';
 import { setOnUnauthorized } from '../api/client';
 import { getMe } from '../api/authApi';
 
@@ -24,15 +30,15 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     setOnUnauthorized(() => {
-      logout();
+      logoutSilent();
     });
     loadStorageData();
   }, []);
 
   const loadStorageData = async () => {
     try {
-      const token = await AsyncStorage.getItem(STORAGE_KEYS.TOKEN);
-      const userData = await AsyncStorage.getItem(STORAGE_KEYS.USER);
+      const token = await getAuthToken();
+      const userData = await getStoredItemWithMigration(STORAGE_KEYS.USER, LEGACY_STORAGE_KEYS.USER);
 
       if (token) {
         try {
@@ -43,33 +49,50 @@ export const AuthProvider = ({ children }) => {
             setUser(verifiedUser);
             const userRole = (verifiedUser.role || '').toLowerCase() === 'trainer' ? 'trainer' : 'client';
             setActiveRole(userRole);
-            setAuthState(userRole === 'trainer' ? AUTH_STATES.TRAINER_AUTHENTICATED : AUTH_STATES.CLIENT_AUTHENTICATED);
+            setAuthState(
+              userRole === 'trainer'
+                ? AUTH_STATES.TRAINER_AUTHENTICATED
+                : AUTH_STATES.CLIENT_AUTHENTICATED
+            );
             await AsyncStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(verifiedUser));
-            await AsyncStorage.setItem('macromate_active_role', userRole);
+            await AsyncStorage.setItem(STORAGE_KEYS.ACTIVE_ROLE, userRole);
             return;
           }
         } catch (meErr) {
-          console.warn('[Session Validation Warning]', meErr.message);
+          if (__DEV__) {
+            console.warn('[Session Validation Warning]', meErr.message);
+          }
+          // If server explicitly rejected token (401/403/404 deleted), NEVER fall back to stale cache
+          if (meErr?.status === 401 || meErr?.status === 403 || meErr?.status === 404) {
+            await logoutSilent();
+            return;
+          }
         }
 
-        // If local user exists and token still valid
-        if (userData) {
+        // Offline / transient network error only: allow cached session if token still present
+        const stillHasToken = await getAuthToken();
+        if (stillHasToken && userData) {
           const parsedUser = safeParseJson(userData, null);
           if (parsedUser) {
-            setUserToken(token);
+            setUserToken(stillHasToken);
             setUser(parsedUser);
             const userRole = (parsedUser.role || '').toLowerCase() === 'trainer' ? 'trainer' : 'client';
             setActiveRole(userRole);
-            setAuthState(userRole === 'trainer' ? AUTH_STATES.TRAINER_AUTHENTICATED : AUTH_STATES.CLIENT_AUTHENTICATED);
+            setAuthState(
+              userRole === 'trainer'
+                ? AUTH_STATES.TRAINER_AUTHENTICATED
+                : AUTH_STATES.CLIENT_AUTHENTICATED
+            );
             return;
           }
         }
       }
 
-      // No token or invalid token
       await logoutSilent();
     } catch (e) {
-      console.log('Error loading auth data', e);
+      if (__DEV__) {
+        console.log('Error loading auth data', e);
+      }
       await logoutSilent();
     }
   };
@@ -79,7 +102,13 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
     setActiveRole(null);
     setAuthState(AUTH_STATES.UNAUTHENTICATED);
-    await AsyncStorage.multiRemove([STORAGE_KEYS.TOKEN, STORAGE_KEYS.USER, 'macromate_active_role']);
+    await removeAuthToken();
+    await AsyncStorage.multiRemove([
+      STORAGE_KEYS.USER,
+      STORAGE_KEYS.ACTIVE_ROLE,
+      LEGACY_STORAGE_KEYS.USER,
+      LEGACY_STORAGE_KEYS.ACTIVE_ROLE,
+    ]).catch(() => {});
   };
 
   const selectRole = async (role) => {
@@ -87,14 +116,16 @@ export const AuthProvider = ({ children }) => {
       setUserToken(null);
       setUser(null);
       setAuthState(AUTH_STATES.UNAUTHENTICATED);
-      await AsyncStorage.multiRemove([STORAGE_KEYS.TOKEN, STORAGE_KEYS.USER]);
+      await removeAuthToken();
+      await AsyncStorage.multiRemove([STORAGE_KEYS.USER, LEGACY_STORAGE_KEYS.USER]).catch(() => {});
     }
     setActiveRole(role);
     if (role) {
-      await AsyncStorage.setItem('macromate_active_role', role);
+      await AsyncStorage.setItem(STORAGE_KEYS.ACTIVE_ROLE, role);
     } else {
-      await AsyncStorage.removeItem('macromate_active_role');
+      await AsyncStorage.removeItem(STORAGE_KEYS.ACTIVE_ROLE);
     }
+    await AsyncStorage.removeItem(LEGACY_STORAGE_KEYS.ACTIVE_ROLE).catch(() => {});
   };
 
   const login = async (token, userData) => {
@@ -102,11 +133,15 @@ export const AuthProvider = ({ children }) => {
     setUser(userData);
     const role = (userData?.role || '').toLowerCase() === 'trainer' ? 'trainer' : 'client';
     setActiveRole(role);
-    setAuthState(role === 'trainer' ? AUTH_STATES.TRAINER_AUTHENTICATED : AUTH_STATES.CLIENT_AUTHENTICATED);
+    setAuthState(
+      role === 'trainer'
+        ? AUTH_STATES.TRAINER_AUTHENTICATED
+        : AUTH_STATES.CLIENT_AUTHENTICATED
+    );
 
-    await AsyncStorage.setItem(STORAGE_KEYS.TOKEN, token);
+    await setAuthToken(token);
     await AsyncStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(userData));
-    await AsyncStorage.setItem('macromate_active_role', role);
+    await AsyncStorage.setItem(STORAGE_KEYS.ACTIVE_ROLE, role);
   };
 
   const logout = async () => {
@@ -114,7 +149,19 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ authState, isLoading: authState === AUTH_STATES.INITIALIZING, userToken, user, activeRole, selectRole, login, logout }}>
+    <AuthContext.Provider
+      value={{
+        authState,
+        isLoading: authState === AUTH_STATES.INITIALIZING,
+        userToken,
+        user,
+        setUser,
+        activeRole,
+        selectRole,
+        login,
+        logout,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

@@ -78,7 +78,7 @@ const DEFAULT_PLANS = [
     price: 8999,
     duration_months: 6,
     includes_trainer: true,
-    benefits: ['24/7 All-Access VIP Gym Pass', 'Dedicated Personal Coach', 'Customized Workout & Diet Strategy', 'Bi-weekly Medical AI Report Analysis', 'Unlimited Recovery Zone Access']
+    benefits: ['24/7 All-Access VIP Gym Pass', 'Dedicated Personal Coach', 'Customized Workout & Diet Strategy', 'Bi-weekly Lab Wellness Summary', 'Unlimited Recovery Zone Access']
   }
 ];
 
@@ -142,8 +142,8 @@ const MembershipScreen = ({ navigation }) => {
 
   const handleOnlinePaymentMethod = (methodName) => {
     Alert.alert(
-      'Online Payment Configuration Requirement',
-      `${methodName} payment gateway (Razorpay / UPI Merchant API) is not configured on the production server.\n\nPlease select 'Pay by Cash' or hand over ₹${pendingPlan?.price} to your gym admin for verification.`
+      `${methodName} Coming Soon`,
+      `Online ${methodName} checkout will be available in an upcoming update.\n\nFor now, please select 'Pay by Cash' and confirm ₹${pendingPlan?.price} with your gym admin.`
     );
   };
 
@@ -241,7 +241,7 @@ const MembershipScreen = ({ navigation }) => {
           <MaterialCommunityIcons name="arrow-left" size={24} color={theme.primary} />
         </TouchableOpacity>
 
-        <Text style={[styles.appTitle, { color: theme.heading }]}>Vyayamai Memberships</Text>
+        <Text style={[styles.appTitle, { color: theme.heading }]}>VyayamAI Memberships</Text>
 
         <TouchableOpacity onPress={() => navigation.navigate('Trainer')}>
           <MaterialCommunityIcons name="account-search-outline" size={24} color={theme.primary} />
@@ -265,7 +265,7 @@ const MembershipScreen = ({ navigation }) => {
             <View style={styles.activeDetailsRow}>
               <View style={styles.detailCol}>
                 <Text style={[styles.colLabel, { color: theme.textSecondary }]}>GYM</Text>
-                <Text style={[styles.colVal, { color: theme.heading }]}>{currentMembership.gym_name || 'Vyayamai Studio'}</Text>
+                <Text style={[styles.colVal, { color: theme.heading }]}>{currentMembership.gym_name || 'VyayamAI Studio'}</Text>
               </View>
               <View style={styles.detailCol}>
                 <Text style={[styles.colLabel, { color: theme.textSecondary }]}>VALID UNTIL</Text>

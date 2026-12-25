@@ -135,7 +135,7 @@ const MemberHistoryScreen = ({ navigation }) => {
                     <Text style={{ color: (item.status === 'active') ? '#4CAF50' : '#FF9800', fontSize: 10, fontWeight: 'bold' }}>{(item.status || 'EXPIRED').toUpperCase()}</Text>
                   </View>
                 </View>
-                <Text style={[styles.gymName, { color: theme.textSecondary }]}>{item.gym_name || 'Vyayamai Fitness Center'}</Text>
+                <Text style={[styles.gymName, { color: theme.textSecondary }]}>{item.gym_name || 'VyayamAI Fitness Center'}</Text>
                 <View style={styles.dateRow}>
                   <Text style={{ color: theme.textPrimary }}>{item.start_date ? new Date(item.start_date).toLocaleDateString('en-GB') : ''}</Text>
                   <MaterialCommunityIcons name="arrow-right" size={16} color={theme.textSecondary} />

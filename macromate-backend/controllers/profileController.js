@@ -115,8 +115,8 @@ const getMemberHistory = async (req, res, next) => {
 
     // 2. Memberships
     let [memberships] = await db.query(
-      `SELECT m.id, COALESCE(m."planName", 'Vyayamai Gym Membership') as plan_name,
-              'Vyayamai Fitness Center' as gym_name,
+      `SELECT m.id, COALESCE(m."planName", 'VyayamAI Gym Membership') as plan_name,
+              'VyayamAI Fitness Center' as gym_name,
               m.start_date, m.end_date, m.status
        FROM memberships m
        WHERE m.client_id = ?

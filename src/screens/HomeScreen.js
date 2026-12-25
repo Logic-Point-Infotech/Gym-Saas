@@ -188,7 +188,7 @@ const HomeScreen = ({ navigation }) => {
               Coach: <Text style={{ color: theme.primary, fontWeight: 'bold' }}>{getCoachStatusLabel()}</Text>
             </Text>
             <Text style={[styles.metaText, { color: theme.textSecondary }]}>
-              Gym: {data.profile?.gym_name || data.profile?.gymName || 'Vyayam AI Studio'}
+              Gym: {data.profile?.gym_name || data.profile?.gymName || 'VyayamAI Studio'}
             </Text>
           </View>
 

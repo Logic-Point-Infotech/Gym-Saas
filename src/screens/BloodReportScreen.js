@@ -1,5 +1,5 @@
 // src/screens/BloodReportScreen.js
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useContext } from 'react';
 import {
   View,
   Text,
@@ -14,13 +14,16 @@ import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityI
 import { useTheme } from '../constants/ThemeContext';
 import { SIZES } from '../constants/theme';
 import { uploadBloodReport, logHealthMetrics } from '../api/healthApi';
+import { AuthContext } from '../context/AuthContext';
+import APP_CONFIG from '../config/appConfig';
 import { launchImageLibrary } from 'react-native-image-picker';
 
 const BloodReportScreen = ({ navigation }) => {
   const { theme } = useTheme();
-  const [weight, setWeight] = useState('78.5');
-  const [height, setHeight] = useState('180');
-  const [bmi, setBmi] = useState('24.2');
+  const { user } = useContext(AuthContext);
+  const [weight, setWeight] = useState(user?.weight_kg ? String(user.weight_kg) : '');
+  const [height, setHeight] = useState(user?.height_cm ? String(user.height_cm) : '');
+  const [bmi, setBmi] = useState(user?.bmi ? String(user.bmi) : '—');
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -91,16 +94,16 @@ const BloodReportScreen = ({ navigation }) => {
 
       if (insightsData) {
         setExtractedInsights(insightsData);
-        setLlmSummary(summaryText || 'Nemotron 3 Ultra 550B Medical AI Analysis: All lab biomarkers analyzed against clinical reference standards.');
+        setLlmSummary(summaryText || APP_CONFIG.WELLNESS_DISCLAIMER);
         setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 200);
       } else {
-        const errMsg = res?.message || res?.data?.message || 'Invalid output: Could not parse medical biomarkers.';
-        Alert.alert('AI Extraction Error', errMsg);
+        const errMsg = res?.message || res?.data?.message || 'Could not parse lab report biomarkers.';
+        Alert.alert('Extraction Error', errMsg);
       }
     } catch (err) {
       setIsUploading(false);
-      const errMsg = err.message || 'Backend API not working. Unable to connect to Blood Report AI service.';
-      Alert.alert('Backend API Error', errMsg);
+      const errMsg = err.message || 'Unable to connect to lab report summary service right now.';
+      Alert.alert('Service Unavailable', errMsg);
     }
   };
 
@@ -123,7 +126,7 @@ const BloodReportScreen = ({ navigation }) => {
           <TouchableOpacity onPress={() => navigation.goBack()}>
             <MaterialCommunityIcons name="arrow-left" size={24} color={theme.primary} />
           </TouchableOpacity>
-          <Text style={[styles.appTitle, { color: theme.heading }]}>Medical AI Blood Report</Text>
+          <Text style={[styles.appTitle, { color: theme.heading }]}>Lab Report Wellness Summary</Text>
           <TouchableOpacity onPress={() => navigation.navigate('HealthReport')}>
             <MaterialCommunityIcons name="heart-pulse" size={24} color={theme.primary} />
           </TouchableOpacity>
@@ -135,6 +138,14 @@ const BloodReportScreen = ({ navigation }) => {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {/* Medical / Wellness Disclaimer */}
+        <View style={[styles.disclaimerBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <MaterialCommunityIcons name="information-outline" size={18} color={theme.primary} />
+          <Text style={[styles.disclaimerText, { color: theme.textSecondary }]}>
+            {APP_CONFIG.WELLNESS_DISCLAIMER}
+          </Text>
+        </View>
+
         {/* Biometrics Card */}
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <Text style={[styles.cardTitle, { color: theme.heading }]}>Body Biometrics</Text>
@@ -207,16 +218,16 @@ const BloodReportScreen = ({ navigation }) => {
           {isUploading ? (
             <ActivityIndicator color={theme.onPrimary} />
           ) : (
-            <Text style={[styles.uploadButtonText, { color: theme.onPrimary }]}>Run Medical AI Analysis</Text>
+            <Text style={[styles.uploadButtonText, { color: theme.onPrimary }]}>Generate Wellness Summary</Text>
           )}
         </TouchableOpacity>
 
-        {/* Nemotron 3 Ultra 550B LLM Brief Summary Card */}
+        {/* AI Wellness Summary Card */}
         {llmSummary && (
           <View style={[styles.summaryLlmCard, { backgroundColor: theme.surface, borderColor: theme.primary }]}>
             <View style={styles.summaryLlmHeader}>
               <MaterialCommunityIcons name="brain" size={22} color={theme.primary} />
-              <Text style={[styles.summaryLlmTitle, { color: theme.primary }]}>Nemotron 3 Ultra 550B AI Briefing</Text>
+              <Text style={[styles.summaryLlmTitle, { color: theme.primary }]}>AI Wellness Summary</Text>
             </View>
             <Text style={[styles.summaryLlmText, { color: theme.textPrimary }]}>{llmSummary}</Text>
           </View>
@@ -277,7 +288,9 @@ const styles = StyleSheet.create({
   scrollContent: { padding: SIZES.padding },
   card: { borderRadius: 20, padding: 20, marginBottom: 24, borderWidth: 1 },
   cardTitle: { fontSize: 16, fontWeight: 'bold' },
-  statsRow: { flexDirection: 'row', justifyContent: 'around', alignItems: 'center', marginVertical: 16 },
+  statsRow: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', marginVertical: 16 },
+  disclaimerBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderRadius: 14, borderWidth: 1, marginBottom: 18 },
+  disclaimerText: { flex: 1, fontSize: 12, lineHeight: 17 },
   statItem: { alignItems: 'center', flex: 1 },
   statLabel: { fontSize: 10, fontWeight: 'bold', opacity: 0.7 },
   statValue: { fontSize: 22, fontWeight: 'bold', marginTop: 4 },

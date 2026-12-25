@@ -8,6 +8,8 @@ const {
   getMe,
   forgotPassword,
   resetPassword,
+  changePassword,
+  deleteAccount,
   verifyEmail,
   completeOnboarding
 } = require('../controllers/authController');
@@ -35,10 +37,13 @@ router.post('/owner/remove', removeMember);   // Legacy alias
 router.post('/admin/keys/issue', protect, issueIntegrationApiKey);
 router.post('/admin/keys/revoke', protect, revokeIntegrationApiKey);
 
-// Session & Recovery Routes
+// Session, Security & Account Lifecycle Routes
 router.get('/me', protect, getMe);
 router.post('/forgot-password', forgotPassword);
 router.post('/reset-password', resetPassword);
+router.post('/change-password', protect, changePassword);
+router.delete('/account', protect, deleteAccount);
+router.post('/account/delete', protect, deleteAccount);
 router.post('/verify-email', verifyEmail);
 router.post('/onboarding', protect, completeOnboarding);
 

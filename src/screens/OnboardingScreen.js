@@ -65,7 +65,7 @@ const OnboardingScreen = ({ navigation, route }) => {
           <View style={[styles.iconBox, { backgroundColor: theme.primary + '1A', borderColor: theme.primary + '33' }]}>
             <MaterialCommunityIcons name="rocket-launch" size={40} color={theme.primary} />
           </View>
-          <Text style={[styles.header, { color: theme.heading }]}>Vyayamai Onboarding</Text>
+          <Text style={[styles.header, { color: theme.heading }]}>VyayamAI Onboarding</Text>
           <Text style={[styles.subHeader, { color: theme.textSecondary }]}>
             Configure your gym membership & coach preferences.
           </Text>

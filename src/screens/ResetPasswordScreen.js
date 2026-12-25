@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { resetPasswordApi } from '../api/authApi';
+import { validateEmail, validatePassword } from '../utils/helpers';
 import theme, { SIZES } from '../constants/theme';
 
 const ResetPasswordScreen = ({ route, navigation }) => {
@@ -26,18 +27,27 @@ const ResetPasswordScreen = ({ route, navigation }) => {
   const [error, setError] = useState('');
 
   const handleResetPassword = async () => {
-    if (!email || !newPassword || !confirmPassword) {
-      setError('Please fill in all required fields');
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanToken = token.trim();
+
+    if (!cleanEmail || !cleanToken || !newPassword || !confirmPassword) {
+      setError('Please fill in your email, 6-digit reset code, and new password.');
       return;
     }
 
-    if (newPassword.length < 6) {
-      setError('Password must be at least 6 characters long');
+    if (!validateEmail(cleanEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+
+    const pwdError = validatePassword(newPassword);
+    if (pwdError) {
+      setError(pwdError);
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      setError('Passwords do not match');
+      setError('Passwords do not match.');
       return;
     }
 
@@ -45,7 +55,7 @@ const ResetPasswordScreen = ({ route, navigation }) => {
     setError('');
     setMessage('');
     try {
-      const res = await resetPasswordApi(email, token, newPassword);
+      const res = await resetPasswordApi(cleanEmail, cleanToken, newPassword);
       setMessage(res.message || 'Password reset successfully!');
       setTimeout(() => {
         navigation.navigate('Login');
@@ -81,13 +91,15 @@ const ResetPasswordScreen = ({ route, navigation }) => {
             keyboardType="email-address"
           />
 
-          <Text style={[styles.label, { color: theme.heading }]}>Reset Code / Token (Optional)</Text>
+          <Text style={[styles.label, { color: theme.heading }]}>Reset Code *</Text>
           <TextInput
             style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]}
-            placeholder="demo_reset_token_88912"
+            placeholder="Enter 6-digit code from email"
             placeholderTextColor={theme.muted}
             value={token}
             onChangeText={setToken}
+            keyboardType="number-pad"
+            autoCapitalize="none"
           />
 
           <Text style={[styles.label, { color: theme.heading }]}>New Password</Text>
