@@ -4,6 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 const app = express();
 app.disable('x-powered-by');
@@ -59,8 +60,8 @@ app.get('/legal/delete-account', (req, res) => {
 });
 
 // Ensure upload directories exist safely in serverless & local environments
+const uploadDir = path.join(os.tmpdir(), 'uploads');
 try {
-  const uploadDir = path.join('/tmp', 'uploads');
   if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
   }
@@ -69,7 +70,7 @@ try {
 }
 
 // Serve uploaded files statically
-app.use('/uploads', express.static(path.join('/tmp', 'uploads')));
+app.use('/uploads', express.static(uploadDir));
 
 // Import Routes
 const authRoutes = require('./routes/authRoutes');

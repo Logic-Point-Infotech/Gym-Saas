@@ -16,7 +16,6 @@ def enableProguardInReleaseBuilds = true
 def enableShrinkResourcesInReleaseBuilds = true
 
 android {
-    ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
@@ -76,6 +75,12 @@ android {
         jniLibs {
             // Required for Android 15+ 16 KB page alignment
             useLegacyPackaging = false
+            pickFirsts += [
+                "**/libreactnative.so",
+                "**/libjsi.so",
+                "**/libc++_shared.so",
+                "**/libfbjni.so"
+            ]
         }
     }
 }
