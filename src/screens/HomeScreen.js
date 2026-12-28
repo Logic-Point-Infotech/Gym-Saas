@@ -10,6 +10,7 @@ import { getProfile } from '../api/profileApi';
 import { getTodayLog } from '../api/nutritionApi';
 import { getWorkoutHistory } from '../api/workoutApi';
 import { getCurrentMembership } from '../api/membershipApi';
+import { getNotifications } from '../api/notificationApi';
 import CalorieRing from '../components/CalorieRing';
 import MacroCard from '../components/MacroCard';
 import GymLogo from '../components/GymLogo';
@@ -35,6 +36,7 @@ const HomeScreen = ({ navigation }) => {
   const [user, setUser] = useState(null);
   const [data, setData] = useState({ profile: null, nutrition: null, workoutHistory: [], membership: null });
   const [dailyTips, setDailyTips] = useState([]);
+  const [unreadNotifs, setUnreadNotifs] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -47,16 +49,20 @@ const HomeScreen = ({ navigation }) => {
 
   const fetchData = async () => {
     try {
-      const [profile, nutrition, workoutHistory, membership, tipsRes] = await Promise.all([
+      const [profile, nutrition, workoutHistory, membership, tipsRes, notifsRes] = await Promise.all([
         getProfile().catch(() => null),
         getTodayLog().catch(() => null),
         getWorkoutHistory().catch(() => []),
         getCurrentMembership().catch(() => null),
-        client.get('/tips/daily?role=client').catch(() => null)
+        client.get('/tips/daily?role=client').catch(() => null),
+        getNotifications().catch(() => [])
       ]);
       setData({ profile, nutrition, workoutHistory: workoutHistory || [], membership });
       if (Array.isArray(tipsRes?.data?.tips)) {
         setDailyTips(tipsRes.data.tips);
+      }
+      if (Array.isArray(notifsRes)) {
+        setUnreadNotifs(notifsRes.filter((n) => !n.is_read).length);
       }
       setError('');
     } catch (err) {
@@ -140,8 +146,21 @@ const HomeScreen = ({ navigation }) => {
             </View>
           </View>
         </View>
-        <TouchableOpacity onPress={() => navigation.navigate('Notifications')}>
-          <Icon name="bell-outline" size={28} color={theme.heading} />
+        <TouchableOpacity onPress={() => navigation.navigate('Notifications')} style={{ padding: 4, position: 'relative' }}>
+          <Icon name="bell-outline" size={26} color={theme.heading} />
+          {unreadNotifs > 0 && (
+            <View
+              style={{
+                position: 'absolute',
+                top: 4,
+                right: 4,
+                width: 8,
+                height: 8,
+                borderRadius: 4,
+                backgroundColor: theme.error || '#FF5252',
+              }}
+            />
+          )}
         </TouchableOpacity>
       </View>
 

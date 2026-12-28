@@ -11,10 +11,13 @@ import {
   Image,
   Alert,
   Dimensions,
+  Modal,
+  TextInput,
 } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getTodayLog, logMeal } from '../api/nutritionApi';
+import client from '../api/client';
 import { getCurrentMembership } from '../api/membershipApi';
 import { getProfile } from '../api/profileApi';
 import MealLogItem from '../components/MealLogItem';
@@ -35,6 +38,71 @@ const NutritionScreen = ({ navigation }) => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  // Manual food entry modal state
+  const [manualModalVisible, setManualModalVisible] = useState(false);
+  const [manualFoodName, setManualFoodName] = useState('');
+  const [manualQuantity, setManualQuantity] = useState('1 serving');
+  const [manualLoading, setManualLoading] = useState(false);
+  const [manualError, setManualError] = useState('');
+  const [manualResult, setManualResult] = useState(null);
+
+  const handleEstimateManualMeal = async () => {
+    const name = manualFoodName.trim();
+    const qty = manualQuantity.trim() || '1 serving';
+    if (!name) {
+      setManualError('Please enter a food name.');
+      return;
+    }
+    setManualLoading(true);
+    setManualError('');
+    setManualResult(null);
+    try {
+      const res = await client.post('/nutrition/estimate-text', {
+        food_name: name,
+        quantity: qty,
+      });
+      const data = res?.data;
+      if (!data || data.success === false) {
+        throw new Error(data?.message || 'Unable to calculate calories.');
+      }
+      setManualResult(data);
+    } catch (err) {
+      setManualError(err?.response?.data?.message || err?.message || 'Unable to calculate calories.');
+    } finally {
+      setManualLoading(false);
+    }
+  };
+
+  const handleSaveManualMeal = async () => {
+    if (!manualResult || isSaving) return;
+    setIsSaving(true);
+    try {
+      await logMeal({
+        meal_type: 'Manual Entry',
+        detected_foods: manualResult.detected_foods || [`${manualFoodName.trim()} (${manualQuantity.trim()})`],
+        total_calories: manualResult.calories || 0,
+        total_protein: manualResult.protein || 0,
+        total_carbs: manualResult.carbs || 0,
+        total_fat: manualResult.fats || 0,
+        image_url: '',
+        source: manualResult.source || 'Member',
+        confidence: manualResult.confidence ?? 1.0,
+      });
+      await fetchData();
+      setManualModalVisible(false);
+      setManualFoodName('');
+      setManualQuantity('1 serving');
+      setManualResult(null);
+      setManualError('');
+      setActiveTab('log');
+      Alert.alert('Meal Logged', 'Your meal has been saved to your daily nutrition log.');
+    } catch (err) {
+      Alert.alert('Save Failed', err?.message || 'Failed to save meal.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const fetchData = async () => {
     try {
@@ -83,7 +151,7 @@ const NutritionScreen = ({ navigation }) => {
       });
       await fetchData();
       setActiveTab('log');
-      Alert.alert('Meal Logged ✨', 'Your AI meal scan has been saved to your daily nutrition log.');
+      Alert.alert('Meal Logged', 'Your meal scan has been saved to your daily nutrition log.');
     } catch (err) {
       console.error('[onMealSavedSuccess Error]', err.message);
       Alert.alert('Save Failed', err.message || 'Failed to save meal log. Please try again.');
@@ -189,6 +257,30 @@ const NutritionScreen = ({ navigation }) => {
               <Text style={[styles.galleryBtnText, { color: theme.heading }]}>Gallery</Text>
             </TouchableOpacity>
           </View>
+
+          <TouchableOpacity
+            style={{
+              marginTop: 14,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              paddingVertical: 12,
+              paddingHorizontal: 22,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: theme.border,
+              backgroundColor: theme.surface,
+            }}
+            onPress={() => {
+              setManualError('');
+              setManualResult(null);
+              setManualModalVisible(true);
+            }}
+          >
+            <MaterialCommunityIcons name="pencil-outline" size={18} color={theme.primary} />
+            <Text style={{ color: theme.heading, fontWeight: '600', fontSize: 14 }}>Type Food Manually</Text>
+          </TouchableOpacity>
         </View>
       )}
 
@@ -227,10 +319,14 @@ const NutritionScreen = ({ navigation }) => {
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.galleryBtn, { backgroundColor: theme.background, borderColor: theme.border }]}
-                onPress={() => handleCapture(true)}
+                onPress={() => {
+                  setManualError('');
+                  setManualResult(null);
+                  setManualModalVisible(true);
+                }}
               >
-                <MaterialCommunityIcons name="image" size={18} color={theme.heading} />
-                <Text style={[styles.galleryBtnText, { color: theme.heading }]}>Gallery</Text>
+                <MaterialCommunityIcons name="pencil-outline" size={18} color={theme.heading} />
+                <Text style={[styles.galleryBtnText, { color: theme.heading }]}>Type Manually</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -341,6 +437,150 @@ const NutritionScreen = ({ navigation }) => {
       </View>
 
       {activeTab === 'log' ? renderDailyLog() : renderMealCamera()}
+
+      {/* Manual Meal Entry & Calorie Calculator Modal */}
+      <Modal
+        visible={manualModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setManualModalVisible(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' }}>
+          <View
+            style={{
+              backgroundColor: theme.surface,
+              borderTopLeftRadius: 22,
+              borderTopRightRadius: 22,
+              borderWidth: 1,
+              borderColor: theme.border,
+              padding: 20,
+              paddingBottom: Math.max(insets.bottom, 20) + 8,
+            }}
+          >
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <Text style={{ fontSize: 18, fontWeight: '700', color: theme.heading }}>Add Meal Manually</Text>
+              <TouchableOpacity onPress={() => setManualModalVisible(false)}>
+                <MaterialCommunityIcons name="close" size={24} color={theme.heading} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={{ fontSize: 12, fontWeight: '600', color: theme.textSecondary, marginBottom: 6 }}>FOOD NAME</Text>
+            <TextInput
+              style={{
+                height: 46,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: theme.border,
+                backgroundColor: theme.background,
+                color: theme.heading,
+                paddingHorizontal: 14,
+                fontSize: 14,
+                marginBottom: 12,
+              }}
+              placeholder="e.g., Paneer Bhurji, Samosa, Dal Tadka"
+              placeholderTextColor={theme.textSecondary}
+              value={manualFoodName}
+              onChangeText={setManualFoodName}
+            />
+
+            <Text style={{ fontSize: 12, fontWeight: '600', color: theme.textSecondary, marginBottom: 6 }}>QUANTITY</Text>
+            <TextInput
+              style={{
+                height: 46,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: theme.border,
+                backgroundColor: theme.background,
+                color: theme.heading,
+                paddingHorizontal: 14,
+                fontSize: 14,
+                marginBottom: 12,
+              }}
+              placeholder="e.g., 2 pieces, 150g, 1 katori, 1 bowl"
+              placeholderTextColor={theme.textSecondary}
+              value={manualQuantity}
+              onChangeText={setManualQuantity}
+            />
+
+            {manualError ? (
+              <Text style={{ color: theme.error || '#FF5252', fontSize: 12.5, marginBottom: 10 }}>{manualError}</Text>
+            ) : null}
+
+            <TouchableOpacity
+              style={{
+                height: 48,
+                borderRadius: 12,
+                backgroundColor: theme.primary,
+                justifyContent: 'center',
+                alignItems: 'center',
+                marginBottom: manualResult ? 14 : 0,
+                opacity: manualLoading ? 0.65 : 1,
+              }}
+              onPress={handleEstimateManualMeal}
+              disabled={manualLoading}
+            >
+              {manualLoading ? (
+                <ActivityIndicator color={theme.onPrimary} />
+              ) : (
+                <Text style={{ color: theme.onPrimary, fontWeight: '700', fontSize: 15 }}>Calculate Calories</Text>
+              )}
+            </TouchableOpacity>
+
+            {manualResult && (
+              <View
+                style={{
+                  backgroundColor: theme.background,
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                  padding: 14,
+                }}
+              >
+                <Text style={{ fontSize: 14.5, fontWeight: '700', color: theme.heading, marginBottom: 8 }}>
+                  {(manualResult.detected_foods || []).join(', ')}
+                </Text>
+                <View style={styles.macroSummaryRow}>
+                  <View style={styles.macroItem}>
+                    <Text style={[styles.macroVal, { color: theme.primary }]}>{manualResult.calories}</Text>
+                    <Text style={[styles.macroLbl, { color: theme.textSecondary }]}>Calories</Text>
+                  </View>
+                  <View style={styles.macroItem}>
+                    <Text style={[styles.macroVal, { color: theme.success }]}>{manualResult.protein}g</Text>
+                    <Text style={[styles.macroLbl, { color: theme.textSecondary }]}>Protein</Text>
+                  </View>
+                  <View style={styles.macroItem}>
+                    <Text style={[styles.macroVal, { color: theme.warning }]}>{manualResult.carbs}g</Text>
+                    <Text style={[styles.macroLbl, { color: theme.textSecondary }]}>Carbs</Text>
+                  </View>
+                  <View style={styles.macroItem}>
+                    <Text style={[styles.macroVal, { color: theme.error }]}>{manualResult.fats}g</Text>
+                    <Text style={[styles.macroLbl, { color: theme.textSecondary }]}>Fats</Text>
+                  </View>
+                </View>
+
+                <TouchableOpacity
+                  style={{
+                    height: 46,
+                    borderRadius: 12,
+                    backgroundColor: theme.primary,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    marginTop: 12,
+                  }}
+                  onPress={handleSaveManualMeal}
+                  disabled={isSaving}
+                >
+                  {isSaving ? (
+                    <ActivityIndicator color={theme.onPrimary} />
+                  ) : (
+                    <Text style={{ color: theme.onPrimary, fontWeight: '700', fontSize: 14.5 }}>Save to Nutrition Logs</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };

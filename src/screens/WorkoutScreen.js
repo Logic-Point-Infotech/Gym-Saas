@@ -167,7 +167,7 @@ const WorkoutScreen = ({ navigation }) => {
         notes: `Completed ${day.day_name} - ${day.focus}`,
         set_logs: setLogs
       });
-      Alert.alert('Workout Logged ✨', `${day.day_name} session recorded in your history.`);
+      Alert.alert('Workout Logged', `${day.day_name} session recorded in your history.`);
       fetchData();
     } catch (err) {
       console.error('[Workout Complete Error]', err.message);

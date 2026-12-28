@@ -1,7 +1,7 @@
 // src/trainer/data/mockData.js
 
 export const dashboardData = {
-  trainerName: 'Coach Uday',
+  trainerName: 'Coach',
   greeting: 'Good Morning,',
   goalAchievement: '87% Client Goal Achievement',
 

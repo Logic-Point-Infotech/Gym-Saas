@@ -1,6 +1,7 @@
 // src/screens/NotificationsScreen.js
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, ActivityIndicator, RefreshControl, Alert } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getNotifications, markAsRead } from '../api/notificationApi';
 import NotificationItem from '../components/NotificationItem';
 import theme, { SIZES } from '../constants/theme';
@@ -8,6 +9,7 @@ import { useTheme } from '../constants/ThemeContext';
 
 const NotificationsScreen = () => {
   const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -59,7 +61,7 @@ const NotificationsScreen = () => {
             onPress={() => handleRead(item.id)}
           />
         )}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, { paddingBottom: Math.max(insets.bottom, 20) + 12 }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
         ListEmptyComponent={() => (
           <View style={styles.center}>
@@ -74,8 +76,8 @@ const NotificationsScreen = () => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 40 },
-  header: { padding: 20, paddingTop: 60, marginBottom: 10 },
-  title: { fontSize: 28, fontWeight: 'bold' },
+  header: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 },
+  title: { fontSize: 24, fontWeight: 'bold' },
   list: { padding: 20 },
 });
 

@@ -167,7 +167,7 @@ const MembershipScreen = ({ navigation }) => {
       setSubmitting(false);
 
       Alert.alert(
-        'Cash Payment Request Submitted ✨',
+        'Cash Payment Request Submitted',
         res.message || `Your cash payment request for ₹${pendingPlan.price} has been submitted! Please hand over cash to your gym admin. Your membership will activate automatically once confirmed by your admin.`,
         [{ text: 'OK', onPress: () => fetchData() }]
       );

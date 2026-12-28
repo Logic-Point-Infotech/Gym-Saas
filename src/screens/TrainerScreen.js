@@ -120,7 +120,7 @@ const TrainerScreen = ({ navigation }) => {
       const res = await requestTrainerAssignmentApi(trainerIdToRequest);
       setIsAssigning(false);
       setSelectedDetailTrainer(null);
-      Alert.alert('Trainer Assigned ✨', res?.message || `${trainer.name} is now your assigned coach.`);
+      Alert.alert('Trainer Assigned', res?.message || `${trainer.name} is now your assigned coach.`);
       fetchData();
     } catch (err) {
       setIsAssigning(false);

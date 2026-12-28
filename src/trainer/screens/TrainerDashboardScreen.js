@@ -129,15 +129,14 @@ export default function TrainerDashboardScreen() {
           </View>
         )}
 
-        {/* AI Briefing Box */}
+        {/* Daily Briefing Card */}
         <LinearGradient colors={['#1A1A08', '#0E0E14']} style={styles.briefingCard}>
           <View style={styles.briefingHeader}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <View style={styles.briefingIconWrap}>
-                <Ionicons name="sparkles" size={16} color={colors.accent} />
+                <Ionicons name="clipboard-outline" size={16} color={colors.accent} />
               </View>
-              <Text style={styles.briefingTitle}>AI Daily Briefing</Text>
-              <Animated.View style={[styles.pulseDot, { transform: [{ scale: pulseAnim }] }]} />
+              <Text style={styles.briefingTitle}>Daily Briefing</Text>
             </View>
             <TouchableOpacity onPress={fetchDailyBriefing} style={styles.refreshIconBtn}>
               {briefingLoading
@@ -150,11 +149,13 @@ export default function TrainerDashboardScreen() {
             <ActivityIndicator size="small" color={colors.accent} style={{ paddingVertical: 10 }} />
           ) : dailyBriefing ? (
             <>
-              <Text style={styles.briefingGreeting}>{dailyBriefing.greeting || `Good Day, ${trainerName}!`}</Text>
+              <Text style={styles.briefingGreeting}>
+                {`Good Day, ${trainerName}!`}
+              </Text>
               <Text style={styles.briefingSummary}>{dailyBriefing.summary || 'All client biometrics and nutrition targets are synchronized.'}</Text>
             </>
           ) : (
-            <Text style={styles.briefingSummary}>Your real-time client overview is ready. Tap refresh for updated AI guidelines.</Text>
+            <Text style={styles.briefingSummary}>{`Good Day, ${trainerName}! Your real-time client overview is ready.`}</Text>
           )}
         </LinearGradient>
 
@@ -199,12 +200,12 @@ export default function TrainerDashboardScreen() {
           </View>
         )}
 
-        {/* Daily AI Coaching Tips (Nemotron) */}
+        {/* Daily Coaching Tips */}
         {dailyTips.length > 0 && (
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.accent, marginTop: 18 }]}>
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, borderLeftWidth: 3, borderLeftColor: colors.accent, marginTop: 18 }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <Ionicons name="sparkles" size={18} color={colors.accent} />
-              <Text style={{ fontSize: 12, fontWeight: 'bold', color: colors.accent, letterSpacing: 0.8 }}>
+              <Ionicons name="bulb-outline" size={17} color={colors.accent} />
+              <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.accent, letterSpacing: 0.8 }}>
                 DAILY COACHING TIPS
               </Text>
             </View>

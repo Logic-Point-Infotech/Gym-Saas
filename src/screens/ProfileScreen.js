@@ -139,7 +139,7 @@ const ProfileScreen = ({ navigation }) => {
       });
       setModalVisible(false);
       await fetchProfileData();
-      Alert.alert('Success ✨', 'Body biometrics updated and BMI recalculated.');
+      Alert.alert('Success', 'Body biometrics updated and BMI recalculated.');
     } catch (err) {
       Alert.alert('Update Failed', err.message || 'Unable to update body biometrics. Please try again.');
       setLoading(false);

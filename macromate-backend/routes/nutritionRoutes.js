@@ -9,7 +9,8 @@ const {
   getTodayLog,
   logMeal,
   getNutritionHistory,
-  analyzeMealImage
+  analyzeMealImage,
+  estimateMealText
 } = require('../controllers/nutritionController');
 const { protect } = require('../middlewares/authMiddleware');
 
@@ -18,5 +19,6 @@ router.post('/meal', protect, logMeal);
 router.get('/history', protect, getNutritionHistory);
 router.post('/analyze-image', protect, upload.single('image'), analyzeMealImage);
 router.post('/analyze', protect, upload.single('image'), analyzeMealImage);
+router.post('/estimate-text', protect, estimateMealText);
 
 module.exports = router;

@@ -2,7 +2,7 @@
 const db = require('../config/db');
 const crypto = require('crypto');
 const fs = require('fs');
-const { generateGemmaVision, GEMMA_MODEL_ID } = require('../utils/gemmaLlmService');
+const { generateGemmaVision, generateGemmaText, GEMMA_MODEL_ID } = require('../utils/gemmaLlmService');
 
 function generateCuid() {
   return 'c' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex');
@@ -313,9 +313,136 @@ If no food is clearly visible in the photo, return: {"items": [], "summary": "No
   }
 };
 
+/**
+ * Estimates calories & macros for a manually typed food name and quantity.
+ * Checks shared food_table / unit_table first (instant & offline-safe), then falls back to Gemma 3.
+ */
+const estimateMealText = async (req, res) => {
+  const foodName = String(req.body?.food_name || req.body?.food || '').trim();
+  const quantity = String(req.body?.quantity || '1 serving').trim();
+
+  if (!foodName) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please enter a food name.',
+    });
+  }
+
+  const startedAt = Date.now();
+  const normFood = foodName.toLowerCase();
+
+  // Helper: parse numeric amount & optional unit (e.g. "2", "150g", "1 katori", "2 bowls")
+  const qtyMatch = quantity.toLowerCase().match(/(\d+(?:\.\d+)?)\s*([a-z]+)?/);
+  const qtyNum = qtyMatch ? parseFloat(qtyMatch[1]) : 1;
+  const qtyUnit = (qtyMatch && qtyMatch[2]) ? qtyMatch[2] : '';
+
+  try {
+    // Tier 1: Shared food_table lookup (fast, deterministic, works even when LLM is busy)
+    const [foodRows] = await db.query(
+      `SELECT food_key, display_name, default_serving_g, calories_per_100g, protein_per_100g, carbs_per_100g, fat_per_100g
+       FROM food_table
+       WHERE LOWER(display_name) LIKE ? OR LOWER(food_key) LIKE ?
+       LIMIT 1`,
+      [`%${normFood}%`, `%${normFood.replace(/\s+/g, '_')}%`]
+    ).catch(() => [[]]);
+
+    if (foodRows && foodRows.length > 0) {
+      const f = foodRows[0];
+      let grams = (parseFloat(f.default_serving_g) || 100) * qtyNum;
+
+      if (qtyUnit === 'g' || qtyUnit === 'gm' || qtyUnit === 'gms' || qtyUnit === 'gram' || qtyUnit === 'grams') {
+        grams = qtyNum;
+      } else if (qtyUnit === 'kg') {
+        grams = qtyNum * 1000;
+      } else if (qtyUnit === 'ml') {
+        grams = qtyNum;
+      } else if (qtyUnit) {
+        const [unitRows] = await db.query(
+          `SELECT grams_equivalent FROM unit_table WHERE LOWER(unit_name) = ? OR LOWER(unit_name) LIKE ? LIMIT 1`,
+          [qtyUnit, `${qtyUnit}%`]
+        ).catch(() => [[]]);
+        if (unitRows && unitRows[0]?.grams_equivalent) {
+          grams = parseFloat(unitRows[0].grams_equivalent) * qtyNum;
+        }
+      }
+
+      const scale = grams / 100;
+      const calories = Math.round((parseFloat(f.calories_per_100g) || 0) * scale);
+      const protein = Math.round((parseFloat(f.protein_per_100g) || 0) * scale);
+      const carbs = Math.round((parseFloat(f.carbs_per_100g) || 0) * scale);
+      const fats = Math.round((parseFloat(f.fat_per_100g) || 0) * scale);
+
+      return res.json({
+        success: true,
+        source: 'Food Table',
+        detected_foods: [`${f.display_name} (${quantity})`],
+        calories,
+        protein,
+        carbs,
+        fats,
+        confidence: 0.95,
+        inference_time_ms: Date.now() - startedAt,
+        model_version: 'VyayamAI Food Table',
+        llm_summary: `Calculated from food table using ${Math.round(grams)}g estimated weight.`,
+      });
+    }
+
+    // Tier 2: Gemma 3 estimation for any unlisted dish/quantity
+    const prompt = `Estimate realistic nutrition facts for: "${quantity} of ${foodName}".
+Return ONLY valid JSON with NO markdown fences and NO extra text:
+{
+  "display_name": "Clean Food Name",
+  "calories": 250,
+  "protein_g": 8,
+  "carbs_g": 30,
+  "fat_g": 10,
+  "summary": "Brief 1-sentence note."
+}`;
+
+    const rawOutput = await generateGemmaText(
+      prompt,
+      'You are an accurate nutrition estimator for Indian and global foods. Return strictly valid JSON only.',
+      300,
+      { strict: true, temperature: 0.1 }
+    );
+
+    const jsonMatch = String(rawOutput || '').match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      return res.status(502).json({
+        success: false,
+        message: 'Could not estimate calories for this item. Please try a simpler name.',
+      });
+    }
+
+    const parsed = JSON.parse(jsonMatch[0]);
+    const label = `${String(parsed.display_name || foodName).trim()} (${quantity})`;
+
+    return res.json({
+      success: true,
+      source: 'Member',
+      detected_foods: [label],
+      calories: Math.max(0, Math.round(parseFloat(parsed.calories) || 0)),
+      protein: Math.max(0, Math.round(parseFloat(parsed.protein_g) || 0)),
+      carbs: Math.max(0, Math.round(parseFloat(parsed.carbs_g) || 0)),
+      fats: Math.max(0, Math.round(parseFloat(parsed.fat_g) || 0)),
+      confidence: 0.85,
+      inference_time_ms: Date.now() - startedAt,
+      model_version: GEMMA_MODEL_ID,
+      llm_summary: typeof parsed.summary === 'string' ? parsed.summary.trim() : null,
+    });
+  } catch (err) {
+    console.error(`[estimateMealText Error] ${err.message}`);
+    return res.status(err.status || 502).json({
+      success: false,
+      message: err.message || 'Unable to calculate calories right now. Please try again.',
+    });
+  }
+};
+
 module.exports = {
   getTodayLog,
   logMeal,
   getNutritionHistory,
-  analyzeMealImage
+  analyzeMealImage,
+  estimateMealText
 };

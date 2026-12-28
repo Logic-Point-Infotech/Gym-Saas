@@ -66,7 +66,7 @@ const TrainerDiscoveryScreen = ({ navigation }) => {
     setAssigning(true);
     try {
       await requestTrainerAssignmentApi(trainer.id || trainer.trainer_id);
-      Alert.alert('Coach Assigned ✨', `${trainer.name} is now your personal trainer!`, [
+      Alert.alert('Coach Assigned', `${trainer.name} is now your personal trainer!`, [
         { text: 'Awesome', onPress: () => { setSelectedTrainer(null); navigation.goBack(); } }
       ]);
     } catch (err) {

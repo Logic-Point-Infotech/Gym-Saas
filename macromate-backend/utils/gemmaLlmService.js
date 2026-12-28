@@ -129,64 +129,84 @@ async function callGenerateContent({ contents, temperature, maxTokens, timeoutMs
     throw err;
   }
 
-  const resolved = await resolveGemmaModel(apiKey, preferVision);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const primary = await resolveGemmaModel(apiKey, preferVision);
+  const visionOrder = ['gemma-3-27b-it', 'gemma-3-12b-it', 'gemma-3-4b-it'];
+  const textOrder = DEFAULT_MODEL_CANDIDATES;
+  const fallbackPool = (preferVision ? visionOrder : textOrder).filter((m) => m !== primary.model);
+  const candidates = [primary.model, ...fallbackPool];
 
-  try {
-    const response = await fetch(buildUrl(resolved.version, resolved.model, apiKey), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents,
-        generationConfig: {
-          temperature,
-          maxOutputTokens: maxTokens,
-        },
-      }),
-      signal: controller.signal,
-    });
+  let lastErr = null;
+  for (const modelName of candidates) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-    const rawText = await response.text();
-    let data = null;
     try {
-      data = rawText ? JSON.parse(rawText) : null;
-    } catch {
-      data = null;
-    }
+      const response = await fetch(buildUrl(primary.version, modelName, apiKey), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents,
+          generationConfig: {
+            temperature,
+            maxOutputTokens: maxTokens,
+          },
+        }),
+        signal: controller.signal,
+      });
 
-    if (!response.ok) {
-      // Clear cache if model vanished/changed
-      if (response.status === 404) {
-        cachedResolution = null;
+      const rawText = await response.text();
+      let data = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
       }
-      const msg = data?.error?.message || `Gemma API returned HTTP ${response.status}`;
-      const err = new Error(msg);
-      err.code = 'GEMMA_API_ERROR';
-      err.status = response.status;
-      throw err;
-    }
 
-    const content = extractTextFromResponse(data);
-    if (!content) {
-      const err = new Error('Gemma returned an empty response.');
-      err.code = 'GEMMA_EMPTY_RESPONSE';
-      err.status = 502;
-      throw err;
-    }
+      if (!response.ok) {
+        const msg = data?.error?.message || `Gemma API returned HTTP ${response.status}`;
+        const err = new Error(msg);
+        err.code = 'GEMMA_API_ERROR';
+        err.status = response.status;
+        lastErr = err;
 
-    return { content, model: resolved.model };
-  } catch (err) {
-    if (err.name === 'AbortError') {
-      const tErr = new Error('Gemma AI request timed out. Please try again.');
-      tErr.code = 'GEMMA_TIMEOUT';
-      tErr.status = 504;
-      throw tErr;
+        // If overloaded (503), rate-limited (429), or model missing (404), try next Gemma model automatically
+        if ([503, 429, 404].includes(response.status)) {
+          if (response.status === 404 && modelName === primary.model) {
+            cachedResolution = null;
+          }
+          console.warn(`[Gemma Fallback] ${modelName} returned ${response.status}, trying next model...`);
+          continue;
+        }
+        throw err;
+      }
+
+      const content = extractTextFromResponse(data);
+      if (!content) {
+        const err = new Error('Gemma returned an empty response.');
+        err.code = 'GEMMA_EMPTY_RESPONSE';
+        err.status = 502;
+        lastErr = err;
+        continue;
+      }
+
+      return { content, model: modelName };
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        lastErr = new Error('Gemma AI request timed out. Please try again.');
+        lastErr.code = 'GEMMA_TIMEOUT';
+        lastErr.status = 504;
+        continue;
+      }
+      if (![503, 429, 404].includes(err.status)) {
+        throw err;
+      }
+      lastErr = err;
+    } finally {
+      clearTimeout(timer);
     }
-    throw err;
-  } finally {
-    clearTimeout(timer);
   }
+
+  throw lastErr || new Error('All Gemma models are currently busy. Please try again or enter your meal manually.');
 }
 
 async function generateGemmaText(
