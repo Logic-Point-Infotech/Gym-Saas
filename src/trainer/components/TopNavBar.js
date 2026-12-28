@@ -82,6 +82,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    flex: 1,
+    minWidth: 0,
+    marginRight: 8,
   },
   logoIcon: {
     width: 32,
@@ -92,15 +95,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   logoText: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     color: colors.accent,
-    letterSpacing: 1,
+    letterSpacing: 0.8,
+    flexShrink: 1,
   },
   rightRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flexShrink: 0,
   },
   roleSwitchBtn: {
     flexDirection: 'row',

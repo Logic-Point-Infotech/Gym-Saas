@@ -13,6 +13,7 @@ import {
   Dimensions,
 } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getTodayLog, logMeal } from '../api/nutritionApi';
 import { getCurrentMembership } from '../api/membershipApi';
 import { getProfile } from '../api/profileApi';
@@ -26,6 +27,7 @@ const { width } = Dimensions.get('window');
 
 const NutritionScreen = ({ navigation }) => {
   const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState('log'); // 'log' or 'camera'
   const [logData, setLogData] = useState(null);
   const [membership, setMembership] = useState(null);
@@ -317,7 +319,7 @@ const NutritionScreen = ({ navigation }) => {
   );
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
+    <View style={[styles.container, { backgroundColor: theme.background, paddingTop: Math.max(insets.top, 8) + 6 }]}>
       <View style={[styles.tabHeader, { borderBottomColor: theme.border }]}>
         <TouchableOpacity
           style={[styles.tabBtn, activeTab === 'log' && { borderBottomColor: theme.primary, borderBottomWidth: 3 }]}
@@ -344,7 +346,7 @@ const NutritionScreen = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingTop: 50 },
+  container: { flex: 1 },
   tabHeader: { flexDirection: 'row', borderBottomWidth: 1 },
   tabBtn: { flex: 1, paddingVertical: 14, alignItems: 'center' },
   tabBtnText: { fontSize: 15, fontWeight: 'bold' },

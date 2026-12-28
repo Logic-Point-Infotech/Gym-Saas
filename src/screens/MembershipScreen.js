@@ -11,6 +11,7 @@ import {
   Modal,
 } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   getMembershipPlans,
   getCurrentMembership,
@@ -83,6 +84,7 @@ const DEFAULT_PLANS = [
 ];
 
 const MembershipScreen = ({ navigation }) => {
+  const insets = useSafeAreaInsets();
   const [plans, setPlans] = useState([]);
   const [currentMembership, setCurrentMembership] = useState(null);
   const [latestPaymentRequest, setLatestPaymentRequest] = useState(null);
@@ -236,28 +238,28 @@ const MembershipScreen = ({ navigation }) => {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) + 10 }]}>
         <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
           <MaterialCommunityIcons name="arrow-left" size={24} color={theme.primary} />
         </TouchableOpacity>
 
-        <Text style={[styles.appTitle, { color: theme.heading }]}>VyayamAI Memberships</Text>
+        <Text style={[styles.appTitle, { color: theme.heading }]} numberOfLines={1}>VyayamAI Memberships</Text>
 
         <TouchableOpacity onPress={() => navigation.navigate('Trainer')}>
           <MaterialCommunityIcons name="account-search-outline" size={24} color={theme.primary} />
         </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 20) + 28 }]}>
         {/* Active Membership Card */}
         {currentMembership && (
           <View style={[styles.activeCard, { backgroundColor: theme.surface, borderColor: theme.primary }]}>
             <View style={styles.activeHeader}>
-              <View>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[styles.activeLabel, { color: theme.textSecondary }]}>CURRENT ACTIVE PLAN</Text>
-                <Text style={[styles.activeTitle, { color: theme.heading }]}>{currentMembership.plan_name}</Text>
+                <Text style={[styles.activeTitle, { color: theme.heading }]} numberOfLines={2}>{currentMembership.plan_name}</Text>
               </View>
-              <View style={[styles.statusBadge, { backgroundColor: theme.primary + '22', borderColor: theme.primary }]}>
+              <View style={[styles.statusBadge, { backgroundColor: theme.primary + '22', borderColor: theme.primary, flexShrink: 0 }]}>
                 <Text style={[styles.statusText, { color: theme.primary }]}>{currentMembership.status?.toUpperCase()}</Text>
               </View>
             </View>
@@ -318,8 +320,13 @@ const MembershipScreen = ({ navigation }) => {
             ]}
             onPress={() => setIncludesTrainer(false)}
           >
-            <MaterialCommunityIcons name="account-off-outline" size={18} color={!includesTrainer ? theme.primary : theme.textSecondary} />
-            <Text style={{ color: !includesTrainer ? theme.primary : theme.textSecondary, fontWeight: 'bold', fontSize: 13 }}>
+            <MaterialCommunityIcons name="account-off-outline" size={17} color={!includesTrainer ? theme.primary : theme.textSecondary} />
+            <Text
+              style={{ color: !includesTrainer ? theme.primary : theme.textSecondary, fontWeight: 'bold', fontSize: 12.5, flexShrink: 1 }}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+            >
               Without Trainer
             </Text>
           </TouchableOpacity>
@@ -334,9 +341,14 @@ const MembershipScreen = ({ navigation }) => {
             ]}
             onPress={() => setIncludesTrainer(true)}
           >
-            <MaterialCommunityIcons name="account-tie-hat" size={18} color={includesTrainer ? theme.primary : theme.textSecondary} />
-            <Text style={{ color: includesTrainer ? theme.primary : theme.textSecondary, fontWeight: 'bold', fontSize: 13 }}>
-              With Personal Trainer
+            <MaterialCommunityIcons name="account-tie-hat" size={17} color={includesTrainer ? theme.primary : theme.textSecondary} />
+            <Text
+              style={{ color: includesTrainer ? theme.primary : theme.textSecondary, fontWeight: 'bold', fontSize: 12.5, flexShrink: 1 }}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+            >
+              With Trainer
             </Text>
           </TouchableOpacity>
         </View>
@@ -345,14 +357,14 @@ const MembershipScreen = ({ navigation }) => {
         {activePlan && (
           <View style={[styles.planCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <View style={styles.planHeader}>
-              <View>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[styles.planTierBadge, { color: theme.primary }]}>{(activePlan.tier || 'Gold').toUpperCase()} TIER</Text>
-                <Text style={[styles.planName, { color: theme.heading }]}>{activePlan.name}</Text>
+                <Text style={[styles.planName, { color: theme.heading }]} numberOfLines={2}>{activePlan.name}</Text>
                 <Text style={[styles.planDesc, { color: theme.textSecondary }]}>{activePlan.description}</Text>
               </View>
               <View style={styles.priceBox}>
-                <Text style={[styles.priceVal, { color: theme.primary }]}>₹{activePlan.price}</Text>
-                <Text style={[styles.priceSub, { color: theme.textSecondary }]}>/ {activePlan.duration_months || 1} Month</Text>
+                <Text style={[styles.priceVal, { color: theme.primary }]} numberOfLines={1}>₹{activePlan.price}</Text>
+                <Text style={[styles.priceSub, { color: theme.textSecondary }]} numberOfLines={1}>/ {activePlan.duration_months || 1} Mo</Text>
               </View>
             </View>
 
@@ -386,7 +398,7 @@ const MembershipScreen = ({ navigation }) => {
       {pendingPlan && (
         <Modal visible={paymentModalVisible} transparent animationType="slide">
           <View style={styles.modalBg}>
-            <View style={[styles.modalContent, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View style={[styles.modalContent, { backgroundColor: theme.surface, borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 20) + 12 }]}>
               <View style={styles.modalHeaderRow}>
                 <Text style={[styles.modalTitle, { color: theme.heading }]}>Checkout Payment</Text>
                 <TouchableOpacity onPress={() => setPaymentModalVisible(false)}>
@@ -476,33 +488,33 @@ const MembershipScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 60, paddingBottom: 16 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingBottom: 16 },
   backBtn: { padding: 4 },
-  appTitle: { fontSize: 20, fontWeight: 'bold' },
+  appTitle: { fontSize: 19, fontWeight: 'bold', flex: 1, textAlign: 'center', marginHorizontal: 8 },
   content: { padding: SIZES.padding },
   activeCard: { padding: 20, borderRadius: 20, borderWidth: 1, marginBottom: 20 },
   pendingRequestCard: { padding: 18, borderRadius: 20, borderWidth: 1.5, marginBottom: 20 },
-  activeHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  activeHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 },
   activeLabel: { fontSize: 10, fontWeight: 'bold', letterSpacing: 1 },
-  activeTitle: { fontSize: 18, fontWeight: 'bold', marginTop: 4 },
-  statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, borderWidth: 1 },
+  activeTitle: { fontSize: 17, fontWeight: 'bold', marginTop: 4 },
+  statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, borderWidth: 1, flexShrink: 0 },
   statusText: { fontSize: 10, fontWeight: 'bold' },
-  activeDetailsRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#303030' },
-  detailCol: { flex: 1 },
+  activeDetailsRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#303030' },
+  detailCol: { flex: 1, minWidth: 0 },
   colLabel: { fontSize: 9, fontWeight: 'bold' },
   colVal: { fontSize: 13, fontWeight: 'bold', marginTop: 2 },
   sectionTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 14 },
   tierSelector: { flexDirection: 'row', gap: 10, marginBottom: 16 },
   tierBtn: { flex: 1, height: 48, borderRadius: 14, borderWidth: 1, justifyContent: 'center', alignItems: 'center' },
   variationRow: { flexDirection: 'row', gap: 10, marginBottom: 24 },
-  variationBtn: { flex: 1, height: 48, borderRadius: 14, borderWidth: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  variationBtn: { flex: 1, height: 48, borderRadius: 14, borderWidth: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingHorizontal: 10 },
   planCard: { padding: 20, borderRadius: 24, borderWidth: 1, marginBottom: 40 },
-  planHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  planHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 },
   planTierBadge: { fontSize: 11, fontWeight: 'bold', letterSpacing: 1 },
-  planName: { fontSize: 20, fontWeight: 'bold', marginTop: 2 },
-  planDesc: { fontSize: 13, marginTop: 4, maxWidth: 180 },
-  priceBox: { alignItems: 'flex-end' },
-  priceVal: { fontSize: 26, fontWeight: 'bold' },
+  planName: { fontSize: 19, fontWeight: 'bold', marginTop: 2 },
+  planDesc: { fontSize: 13, marginTop: 4, lineHeight: 18 },
+  priceBox: { alignItems: 'flex-end', flexShrink: 0 },
+  priceVal: { fontSize: 24, fontWeight: 'bold' },
   priceSub: { fontSize: 11, marginTop: 2 },
   dividerLine: { height: 1, backgroundColor: '#303030', marginVertical: 16 },
   benefitsHeader: { fontSize: 14, fontWeight: 'bold', marginBottom: 12 },

@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useContext, useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
 import { getDietPlanApi } from '../api/dietApi';
@@ -15,6 +16,7 @@ import { safeParseJson } from '../utils/helpers';
 
 const DietPlanScreen = ({ navigation }) => {
   const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
   const { user } = useContext(AuthContext);
 
   const [dietPlan, setDietPlan] = useState(null);
@@ -110,7 +112,7 @@ const DietPlanScreen = ({ navigation }) => {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) + 10 }]}>
         <View style={styles.topRow}>
           <Text style={[styles.brandTitle, { color: theme.primary }]}>Diet Strategy</Text>
           <TouchableOpacity onPress={() => navigation.navigate('Trainer')}>
@@ -120,22 +122,27 @@ const DietPlanScreen = ({ navigation }) => {
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) + 28 }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
       >
         {/* Assigned By Banner */}
         <View style={[styles.assignedCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <View style={styles.assignedHeader}>
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={[styles.labelCaps, { color: theme.textSecondary }]}>ASSIGNED NUTRITION COACH</Text>
-              <Text style={[styles.trainerName, { color: theme.heading }]}>
+              <Text
+                style={[styles.trainerName, { color: theme.heading }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+              >
                 {assignedCoachName || 'No Personal Coach Assigned'}
               </Text>
             </View>
             <View style={[styles.badge, { backgroundColor: theme.primary + '1A', borderColor: theme.primary }]}>
-              <MaterialCommunityIcons name={assignedCoachName ? 'check-decagram' : 'account-search-outline'} size={16} color={theme.primary} />
-              <Text style={[styles.badgeText, { color: theme.primary }]}>
-                {assignedCoachName ? 'PERSONAL COACH' : 'NOT ASSIGNED'}
+              <MaterialCommunityIcons name={assignedCoachName ? 'check-decagram' : 'account-search-outline'} size={14} color={theme.primary} />
+              <Text style={[styles.badgeText, { color: theme.primary }]} numberOfLines={1}>
+                {assignedCoachName ? 'COACH' : 'UNASSIGNED'}
               </Text>
             </View>
           </View>
@@ -228,16 +235,16 @@ const DietPlanScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  header: { paddingHorizontal: SIZES.padding, paddingTop: 60, paddingBottom: 12 },
+  header: { paddingHorizontal: SIZES.padding, paddingBottom: 12 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   brandTitle: { fontSize: 20, fontWeight: 'bold' },
   content: { padding: SIZES.padding },
   assignedCard: { padding: 18, borderRadius: 20, borderWidth: 1, marginBottom: 24 },
-  assignedHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  assignedHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
   labelCaps: { fontSize: 10, fontWeight: 'bold', letterSpacing: 1 },
-  trainerName: { fontSize: 18, fontWeight: 'bold', marginTop: 4 },
-  badge: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, borderWidth: 1, gap: 4 },
-  badgeText: { fontSize: 10, fontWeight: 'bold' },
+  trainerName: { fontSize: 17, fontWeight: 'bold', marginTop: 4 },
+  badge: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, borderWidth: 1, gap: 4, flexShrink: 0 },
+  badgeText: { fontSize: 10, fontWeight: 'bold', letterSpacing: 0.4 },
   sectionTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 14 },
   guidelineGrid: { gap: 10 },
   guidelineCard: { flexDirection: 'row', alignItems: 'center', padding: 15, borderRadius: 16, borderWidth: 1, gap: 12 },

@@ -1,7 +1,9 @@
 // src/navigation/TabNavigator.js
 import React from 'react';
+import { Platform, StyleSheet } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import HomeScreen from '../screens/HomeScreen';
 import NutritionScreen from '../screens/NutritionScreen';
@@ -35,6 +37,8 @@ const ProfileStack = () => {
 
 const TabNavigator = () => {
   const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(insets.bottom, Platform.OS === 'ios' ? 20 : 10);
 
   return (
     <Tab.Navigator
@@ -48,15 +52,27 @@ const TabNavigator = () => {
           else if (route.name === 'Trainer') iconName = 'account-tie';
           else if (route.name === 'Profile') iconName = 'account';
 
-          return <Icon name={iconName} size={size} color={color} />;
+          return <Icon name={iconName} size={size || 22} color={color} />;
         },
         tabBarActiveTintColor: theme.primary,
         tabBarInactiveTintColor: theme.textSecondary,
+        tabBarHideOnKeyboard: true,
+        tabBarLabelStyle: {
+          fontSize: 10,
+          fontWeight: '600',
+          marginTop: 1,
+        },
+        tabBarItemStyle: {
+          paddingVertical: 2,
+        },
         tabBarStyle: {
           backgroundColor: theme.surface,
           borderTopColor: theme.border,
-          height: 60,
-          paddingBottom: 8,
+          borderTopWidth: StyleSheet.hairlineWidth,
+          height: 58 + bottomInset,
+          paddingBottom: bottomInset,
+          paddingTop: 6,
+          elevation: 0,
         },
         headerShown: false,
       })}

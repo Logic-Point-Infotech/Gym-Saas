@@ -1,6 +1,7 @@
 // src/screens/RoleSelectionScreen.js
 import React, { useContext } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, SafeAreaView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import theme, { SIZES } from '../constants/theme';
 import { AuthContext } from '../context/AuthContext';

@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
@@ -16,8 +17,21 @@ import client from '../api/client';
 import { STORAGE_KEYS, safeParseJson, safeFormatFoods } from '../utils/helpers';
 import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
 
+const sanitizeTip = (raw) => {
+  if (!raw || typeof raw !== 'string') return '';
+  const cleaned = raw
+    .replace(/nemotron[^\n:]*/gi, '')
+    .replace(/actionable clinical recommendations:?/gi, '')
+    .replace(/medical analysis:?/gi, '')
+    .replace(/^[\s•\-\*\#\d\.]+/, '')
+    .trim();
+  if (!cleaned || cleaned.endsWith(':') || cleaned.length < 12) return '';
+  return cleaned;
+};
+
 const HomeScreen = ({ navigation }) => {
   const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
   const [user, setUser] = useState(null);
   const [data, setData] = useState({ profile: null, nutrition: null, workoutHistory: [], membership: null });
   const [dailyTips, setDailyTips] = useState([]);
@@ -73,7 +87,8 @@ const HomeScreen = ({ navigation }) => {
     );
   }
 
-  const tipOfDay = dailyTips.length > 0 ? dailyTips[0] : 'Daily AI insight will appear here shortly.';
+  const cleanTips = dailyTips.map(sanitizeTip).filter(Boolean);
+  const tipOfDay = cleanTips.length > 0 ? cleanTips[0] : 'Stay consistent with protein intake, hydration, and 7–8 hours of sleep today.';
   const consumedKcal = data.nutrition?.total_calories || 0;
   const targetKcal = data.profile?.daily_calorie_target || 2200;
   const progress = Math.min(consumedKcal / targetKcal, 1);
@@ -108,7 +123,7 @@ const HomeScreen = ({ navigation }) => {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
     >
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) + 12 }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
           <GymLogo logoUrl={isRecruited ? (data.profile?.gym_logo_url || user?.gym_logo_url) : null} size={46} borderRadius={12} />
           <View style={{ flex: 1 }}>
@@ -166,8 +181,8 @@ const HomeScreen = ({ navigation }) => {
         >
           <View style={styles.membershipHeader}>
             <View style={styles.membershipTitleRow}>
-              <Icon name="crown" size={22} color={theme.primary} />
-              <Text style={[styles.membershipTier, { color: theme.heading }]}>
+              <Icon name="crown" size={20} color={theme.primary} />
+              <Text style={[styles.membershipTier, { color: theme.heading }]} numberOfLines={1}>
                 {data.membership?.plan_name || (accountState === CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE ? 'No Active Plan' : 'Active Membership')}
               </Text>
             </View>
@@ -184,10 +199,10 @@ const HomeScreen = ({ navigation }) => {
           </View>
 
           <View style={[styles.membershipMeta, { borderTopColor: theme.border }]}>
-            <Text style={[styles.metaText, { color: theme.textSecondary }]}>
+            <Text style={[styles.metaText, { color: theme.textSecondary, flex: 1, marginRight: 8 }]} numberOfLines={1}>
               Coach: <Text style={{ color: theme.primary, fontWeight: 'bold' }}>{getCoachStatusLabel()}</Text>
             </Text>
-            <Text style={[styles.metaText, { color: theme.textSecondary }]}>
+            <Text style={[styles.metaText, { color: theme.textSecondary, flexShrink: 1 }]} numberOfLines={1}>
               Gym: {data.profile?.gym_name || data.profile?.gymName || 'VyayamAI Studio'}
             </Text>
           </View>
@@ -233,15 +248,12 @@ const HomeScreen = ({ navigation }) => {
         </View>
       </View>
 
-      {/* Daily AI Fitness Tips (Nemotron) */}
-      <View style={[styles.tipCard, { backgroundColor: theme.secondary + '1A', borderColor: theme.secondary }]}>
-        <Icon name="lightbulb-on" size={24} color={theme.primary} />
+      {/* Daily Coaching Tip */}
+      <View style={[styles.tipCard, { backgroundColor: theme.surface, borderColor: theme.border, borderLeftColor: theme.primary }]}>
+        <Icon name="lightbulb-outline" size={20} color={theme.primary} style={{ marginTop: 2 }} />
         <View style={styles.tipContent}>
-          <Text style={[styles.tipTitle, { color: theme.primary }]}>DAILY AI TIP</Text>
+          <Text style={[styles.tipTitle, { color: theme.primary }]}>TODAY'S TIP</Text>
           <Text style={[styles.tipText, { color: theme.textPrimary }]}>{tipOfDay}</Text>
-          {dailyTips.length > 1 && dailyTips.slice(1, 3).map((t, i) => (
-            <Text key={i} style={[styles.tipText, { color: theme.textSecondary, marginTop: 4, fontSize: 12 }]}>• {t}</Text>
-          ))}
         </View>
       </View>
 
@@ -286,7 +298,7 @@ const HomeScreen = ({ navigation }) => {
         )}
       </View>
 
-      <View style={{ height: 60 }} />
+      <View style={{ height: Math.max(insets.bottom, 16) + 28 }} />
     </ScrollView>
   );
 };
@@ -294,7 +306,7 @@ const HomeScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, paddingTop: 60 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20 },
   brandText: { fontSize: 24, fontWeight: 'bold', letterSpacing: 0.5, marginBottom: 2 },
   greeting: { fontSize: 14, fontWeight: '500' },
   name: { fontSize: 22, fontWeight: 'bold' },
@@ -311,10 +323,10 @@ const styles = StyleSheet.create({
   refreshBtn: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingVertical: 10, borderRadius: 12 },
   refreshBtnText: { fontSize: 13, fontWeight: 'bold' },
   membershipCard: { marginHorizontal: 20, marginBottom: 16, padding: 16, borderRadius: 20, borderWidth: 1 },
-  membershipHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  membershipTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  membershipTier: { fontSize: 16, fontWeight: 'bold' },
-  statusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, borderWidth: 1 },
+  membershipHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  membershipTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 },
+  membershipTier: { fontSize: 15.5, fontWeight: 'bold', flexShrink: 1 },
+  statusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, borderWidth: 1, flexShrink: 0 },
   statusText: { fontSize: 10, fontWeight: 'bold' },
   membershipMeta: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, paddingTop: 10, borderTopWidth: 1 },
   metaText: { fontSize: 12 },
@@ -324,10 +336,10 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 17, fontWeight: 'bold' },
   ringContainer: { alignItems: 'center', marginVertical: 16 },
   macroRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  tipCard: { marginHorizontal: 20, marginBottom: 20, padding: 16, borderRadius: 16, borderWidth: 1, flexDirection: 'row', alignItems: 'center' },
-  tipContent: { flex: 1, marginLeft: 12 },
-  tipTitle: { fontSize: 10, fontWeight: 'bold', letterSpacing: 1 },
-  tipText: { fontSize: 13, marginTop: 2, lineHeight: 18 },
+  tipCard: { marginHorizontal: 20, marginBottom: 20, padding: 14, borderRadius: 14, borderWidth: 1, borderLeftWidth: 3, flexDirection: 'row', alignItems: 'flex-start' },
+  tipContent: { flex: 1, marginLeft: 10 },
+  tipTitle: { fontSize: 10, fontWeight: '700', letterSpacing: 1 },
+  tipText: { fontSize: 13, marginTop: 4, lineHeight: 19 },
   section: { paddingHorizontal: 20 },
   sectionTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 14 },
   activityItem: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 16, borderWidth: 1, marginBottom: 10 },

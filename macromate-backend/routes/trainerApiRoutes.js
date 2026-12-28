@@ -708,7 +708,38 @@ router.patch('/trainer/workouts/:id/approve', protect, async (req, res) => {
   }
 });
 
-// --- DAILY NEMOTRON TIPS (SHARED ACROSS ALL USERS PER DAY, STORED IN DB) ---
+// --- DAILY COACHING TIPS (SHARED ACROSS ALL USERS PER DAY, STORED IN DB) ---
+const FALLBACK_DAILY_TIPS = {
+  client: [
+    'Aim for 1.6–2.0 g of protein per kg of bodyweight spread across 3–4 meals to support recovery and muscle retention.',
+    'Drink 500 ml of water within 30 minutes of waking up to restore hydration before your first meal or workout.',
+    'Log your working sets and try to add 1 rep or 1–2.5 kg to a key compound lift each week.',
+    'Keep a consistent sleep window of 7–8 hours — most muscle repair and hormonal balance happens overnight.',
+    'Take a 10-minute walk after dinner to aid digestion and support steady blood sugar levels.',
+  ],
+  trainer: [
+    'Review your clients’ last 7 days of workout logs before check-ins to spot skipped movements or early fatigue.',
+    'Give one specific piece of form or progression feedback per session instead of generic encouragement.',
+    'Flag clients who missed 2 consecutive logs for a brief, supportive message to keep adherence high.',
+    'Adjust daily calorie targets gradually (100–200 kcal shifts) based on 2-week bodyweight trends, not single weigh-ins.',
+    'Prioritize progressive overload on 2–3 core compound lifts per client block before adding extra accessory volume.',
+  ],
+};
+
+function sanitizeTipLine(raw) {
+  const cleaned = String(raw || '')
+    .replace(/nemotron[^\n:]*/gi, '')
+    .replace(/actionable clinical recommendations:?/gi, '')
+    .replace(/medical analysis:?/gi, '')
+    .replace(/wellness summary:?/gi, '')
+    .replace(/^[\s\d\.\-\•\*\#]+/, '')
+    .replace(/^["']|["']$/g, '')
+    .trim();
+  if (!cleaned || cleaned.endsWith(':') || cleaned.length < 18 || cleaned.length > 220) return '';
+  if (/not medical advice|consult a qualified/i.test(cleaned)) return '';
+  return cleaned;
+}
+
 router.get('/tips/daily', async (req, res) => {
   try {
     const rawRole = String(req.query.role || 'client').toLowerCase();
@@ -724,20 +755,28 @@ router.get('/tips/daily', async (req, res) => {
     );
 
     if (existing && existing.length > 0) {
-      return res.json({
-        date: today,
-        role,
-        model: 'vyayamai-ai',
-        cached: true,
-        tips: existing.map(r => r.tip_text),
-      });
+      const cleanedExisting = existing.map(r => sanitizeTipLine(r.tip_text)).filter(Boolean);
+      if (cleanedExisting.length >= 3) {
+        return res.json({
+          date: today,
+          role,
+          model: 'vyayamai-ai',
+          cached: true,
+          tips: cleanedExisting,
+        });
+      }
+      // Replace stale/polluted cached rows (e.g. old disclaimer headers)
+      await db.query(
+        `DELETE FROM daily_tips WHERE tip_date = ?::date AND role = ?`,
+        [today, role]
+      ).catch(() => {});
     }
 
     const prompt = role === 'trainer'
       ? `Generate 5 unique, practical, science-backed daily coaching tips for personal trainers on ${today} covering client adherence, progressive overload, nutrition check-ins, recovery, and communication. Return ONLY a JSON array of 5 concise one-sentence strings.`
       : `Generate 5 unique, practical, science-backed daily fitness and nutrition tips for gym athletes on ${today} covering protein, hydration, sleep, resistance training, and consistency. Return ONLY a JSON array of 5 concise one-sentence strings.`;
 
-    const systemPrompt = 'You are VyayamAI Sports Science Assistant, an expert sports scientist and nutritionist. Output strictly a valid JSON array of 5 short actionable one-sentence strings with no markdown fences or extra text.';
+    const systemPrompt = 'You are VyayamAI Sports Science Assistant, an expert sports scientist and nutritionist. Output strictly a valid JSON array of 5 short actionable one-sentence strings with no markdown fences, headers, or model names.';
 
     const rawOutput = await generateNemotronSummary(prompt, systemPrompt, 500);
     let tips = [];
@@ -746,7 +785,7 @@ router.get('/tips/daily', async (req, res) => {
       if (jsonMatch) {
         const parsed = JSON.parse(jsonMatch[0]);
         if (Array.isArray(parsed)) {
-          tips = parsed.map(t => String(t).trim()).filter(Boolean).slice(0, 5);
+          tips = parsed.map(sanitizeTipLine).filter(Boolean).slice(0, 5);
         }
       }
     } catch (e) {}
@@ -754,26 +793,21 @@ router.get('/tips/daily', async (req, res) => {
     if (tips.length === 0) {
       tips = String(rawOutput || '')
         .split('\n')
-        .map(line => line.replace(/^[\s\d\.\-\•\*]+/, '').trim())
-        .filter(line => line.length >= 15 && line.length <= 220)
+        .map(sanitizeTipLine)
+        .filter(Boolean)
         .slice(0, 5);
     }
 
-    if (tips.length === 0) {
-      return res.status(503).json({
-        date: today,
-        role,
-        tips: [],
-        message: 'Daily AI tips are temporarily unavailable.',
-      });
+    if (tips.length < 3) {
+      tips = FALLBACK_DAILY_TIPS[role];
     }
 
     for (let i = 0; i < tips.length; i++) {
       await db.query(
         `INSERT INTO daily_tips (tip_date, role, tip_index, tip_text, model)
          VALUES (?::date, ?, ?, ?, ?)
-         ON CONFLICT (tip_date, role, tip_index) DO NOTHING`,
-        [today, role, i, tips[i], NEMOTRON_MODEL_ID]
+         ON CONFLICT (tip_date, role, tip_index) DO UPDATE SET tip_text = EXCLUDED.tip_text`,
+        [today, role, i, tips[i], 'vyayamai-daily-tips']
       ).catch(() => {});
     }
 
@@ -786,7 +820,7 @@ router.get('/tips/daily', async (req, res) => {
     });
   } catch (err) {
     console.error(`[/tips/daily Error] ${err.message}`);
-    return res.status(500).json({ message: 'Failed to load daily AI tips', tips: [] });
+    return res.status(500).json({ message: 'Failed to load daily tips', tips: [] });
   }
 });
 

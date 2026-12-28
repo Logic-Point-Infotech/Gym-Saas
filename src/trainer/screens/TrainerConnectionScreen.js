@@ -458,13 +458,25 @@ const TrainerConnectionScreen = () => {
 
           {/* Section Tabs */}
           <View style={styles.sectionTabs}>
-            {['Chat', 'Workouts', 'Diet', 'Appointments'].map((sec) => (
+            {[
+              { key: 'Chat', label: 'Chat' },
+              { key: 'Workouts', label: 'Workouts' },
+              { key: 'Diet', label: 'Diet' },
+              { key: 'Appointments', label: 'Sessions' },
+            ].map((sec) => (
               <TouchableOpacity
-                key={sec}
-                style={[styles.sectionTab, activeSection === sec && styles.sectionTabActive]}
-                onPress={() => setActiveSection(sec)}
+                key={sec.key}
+                style={[styles.sectionTab, activeSection === sec.key && styles.sectionTabActive]}
+                onPress={() => setActiveSection(sec.key)}
               >
-                <Text style={[styles.sectionTabText, activeSection === sec && styles.sectionTabTextActive]}>{sec}</Text>
+                <Text
+                  style={[styles.sectionTabText, activeSection === sec.key && styles.sectionTabTextActive]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                >
+                  {sec.label}
+                </Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -816,9 +828,9 @@ const styles = StyleSheet.create({
   clientChipText: { fontSize: 13, fontWeight: 'bold', color: colors.heading },
   clientChipTextActive: { color: colors.onPrimary },
   sectionTabs: { flexDirection: 'row', height: 46, borderBottomWidth: 1, borderBottomColor: colors.border, flexShrink: 0 },
-  sectionTab: { flex: 1, height: 46, justifyContent: 'center', alignItems: 'center' },
+  sectionTab: { flex: 1, height: 46, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 4 },
   sectionTabActive: { borderBottomWidth: 2, borderBottomColor: colors.accent },
-  sectionTabText: { fontSize: 13, fontWeight: 'bold', color: colors.textMuted },
+  sectionTabText: { fontSize: 12.5, fontWeight: '600', color: colors.textMuted },
   sectionTabTextActive: { color: colors.accent },
   chatBox: { minHeight: 220, width: '100%', padding: 14, backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.borderLight, marginBottom: 12 },
   emptyMsg: { textAlign: 'center', color: colors.textMuted, marginTop: 40, fontSize: 13 },

@@ -12,11 +12,13 @@ import {
   ScrollView,
 } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loginUser } from '../api/authApi';
 import theme, { SIZES } from '../constants/theme';
 import { AuthContext } from '../context/AuthContext';
 
 const LoginScreen = ({ navigation }) => {
+  const insets = useSafeAreaInsets();
   const { login, selectRole } = useContext(AuthContext);
   const [memberId, setMemberId] = useState('');
   const [password, setPassword] = useState('');
@@ -48,7 +50,13 @@ const LoginScreen = ({ navigation }) => {
       style={[styles.container, { backgroundColor: theme.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: Math.max(insets.top, 20), paddingBottom: Math.max(insets.bottom, 20) },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.topRow}>
           <TouchableOpacity style={styles.roleSwitchBtn} onPress={() => selectRole(null)}>
             <MaterialCommunityIcons name="swap-horizontal" size={16} color={theme.primary} />
@@ -65,9 +73,13 @@ const LoginScreen = ({ navigation }) => {
             style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]}
             placeholder="VM-2026-00001 or client@vyayamai.com"
             placeholderTextColor={theme.muted}
+            selectionColor={theme.primary}
             value={memberId}
             onChangeText={setMemberId}
             autoCapitalize="none"
+            keyboardType="email-address"
+            autoComplete="off"
+            importantForAutofill="no"
           />
 
           <View style={styles.passwordHeader}>
@@ -79,12 +91,15 @@ const LoginScreen = ({ navigation }) => {
 
           <View style={styles.passwordWrapper}>
             <TextInput
-              style={[styles.input, { flex: 1, backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]}
+              style={[styles.input, { flex: 1, paddingRight: 48, backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]}
               placeholder="••••••••"
               placeholderTextColor={theme.muted}
+              selectionColor={theme.primary}
               value={password}
               onChangeText={setPassword}
               secureTextEntry={!showPassword}
+              autoComplete="off"
+              importantForAutofill="no"
             />
             <TouchableOpacity style={styles.eyeIcon} onPress={() => setShowPassword(!showPassword)}>
               <MaterialCommunityIcons name={showPassword ? 'eye-off' : 'eye'} size={22} color={theme.textSecondary} />

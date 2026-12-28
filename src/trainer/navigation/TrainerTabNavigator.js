@@ -1,6 +1,7 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View, Platform, StyleSheet } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { colors } from '../theme/colors';
 import TrainerDashboardScreen from '../screens/TrainerDashboardScreen';
@@ -14,6 +15,9 @@ import { AIProvider } from '../context/AIContext';
 const Tab = createBottomTabNavigator();
 
 export default function TrainerTabNavigator({ onSwitchRole }) {
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(insets.bottom, Platform.OS === 'ios' ? 20 : 10);
+
   const ProfileScreenWithRole = (props) => (
     <TrainerProfileScreen {...props} onSwitchRole={onSwitchRole} />
   );
@@ -26,9 +30,24 @@ export default function TrainerTabNavigator({ onSwitchRole }) {
           screenOptions={({ route }) => ({
             headerShown: false,
             tabBarShowLabel: true,
+            tabBarHideOnKeyboard: true,
             tabBarActiveTintColor: colors.accent,
             tabBarInactiveTintColor: colors.textSecondary,
-            tabBarStyle: styles.tabBar,
+            tabBarLabelStyle: {
+              fontSize: 10.5,
+              fontWeight: '600',
+              marginTop: 1,
+            },
+            tabBarItemStyle: {
+              paddingVertical: 2,
+            },
+            tabBarStyle: [
+              styles.tabBar,
+              {
+                height: 58 + bottomInset,
+                paddingBottom: bottomInset,
+              },
+            ],
             tabBarIcon: ({ focused, color, size }) => {
               let iconName = 'grid-outline';
               if (route.name === 'Dashboard') iconName = focused ? 'grid' : 'grid-outline';
@@ -37,7 +56,7 @@ export default function TrainerTabNavigator({ onSwitchRole }) {
               else if (route.name === 'Insights') iconName = focused ? 'analytics' : 'analytics-outline';
               else if (route.name === 'Profile') iconName = focused ? 'person-circle' : 'person-circle-outline';
 
-              return <Ionicons name={iconName} size={size || 20} color={color} />;
+              return <Ionicons name={iconName} size={size || 21} color={color} />;
             },
           })}
         >
@@ -55,10 +74,9 @@ export default function TrainerTabNavigator({ onSwitchRole }) {
 const styles = StyleSheet.create({
   tabBar: {
     backgroundColor: colors.surface,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
-    height: 60,
-    paddingBottom: 8,
     paddingTop: 6,
+    elevation: 0,
   },
 });

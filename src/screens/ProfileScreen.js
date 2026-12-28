@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, Modal, TextInput, Linking } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../constants/ThemeContext';
 import { getProfile, updateProfile } from '../api/profileApi';
 import { changePasswordApi, deleteAccountApi } from '../api/authApi';
@@ -13,6 +14,7 @@ import APP_CONFIG from '../config/appConfig';
 
 const ProfileScreen = ({ navigation }) => {
   const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
   const { logout } = useContext(AuthContext);
   const [user, setUser] = useState(null);
   const [membership, setMembership] = useState(null);
@@ -173,7 +175,7 @@ const ProfileScreen = ({ navigation }) => {
 
   return (
     <ScrollView style={[styles.container, { backgroundColor: theme.background }]}>
-      <View style={[styles.header, { backgroundColor: theme.surface }]}>
+      <View style={[styles.header, { backgroundColor: theme.surface, paddingTop: Math.max(insets.top, 16) + 18 }]}>
         <View style={styles.memberIdRow}>
           <Icon name="fingerprint" size={16} color={theme.textSecondary} />
           <Text style={[styles.memberIdLabel, { color: theme.textSecondary }]}> CLIENT ID </Text>
@@ -422,7 +424,7 @@ const ProfileScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  header: { alignItems: 'center', padding: 32, paddingTop: 60, borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
+  header: { alignItems: 'center', padding: 28, borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
   memberIdRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
   memberIdLabel: { fontSize: 10, fontWeight: 'bold' },
   memberIdVal: { fontSize: 14, fontWeight: 'bold' },

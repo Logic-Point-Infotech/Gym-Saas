@@ -4,6 +4,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert, Modal, RefreshControl } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../constants/ThemeContext';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SIZES } from '../constants/theme';
 import { AuthContext } from '../context/AuthContext';
 import { getProfile } from '../api/profileApi';
@@ -15,6 +16,7 @@ import client from '../api/client';
 
 const TrainerScreen = ({ navigation }) => {
   const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
   const { user } = useContext(AuthContext);
   const clientId = user?.id;
 
@@ -194,7 +196,7 @@ const TrainerScreen = ({ navigation }) => {
   if (accountState === CLIENT_ACCOUNT_STATES.ACTIVE_WITHOUT_TRAINER) {
     return (
       <View style={[styles.container, { backgroundColor: theme.background }]}>
-        <View style={styles.header}>
+        <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) + 10 }]}>
           <Text style={[styles.appTitle, { color: theme.heading }]}>Personal Coach</Text>
         </View>
         <ScrollView
@@ -227,7 +229,7 @@ const TrainerScreen = ({ navigation }) => {
 
     return (
       <View style={[styles.container, { backgroundColor: theme.background }]}>
-        <View style={styles.header}>
+        <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) + 10 }]}>
           <Text style={[styles.appTitle, { color: theme.heading }]}>Discover Gym Trainers</Text>
           <Text style={[styles.headerSub, { color: theme.textSecondary }]}>
             Select a personal trainer from {profile?.gym_name || profile?.gymName || 'your gym'}
@@ -327,7 +329,7 @@ const TrainerScreen = ({ navigation }) => {
   // 4. ACTIVE MEMBERSHIP — WITH TRAINER ASSIGNED (COACH CHAT & DETAILS)
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) + 10 }]}>
         <Text style={[styles.appTitle, { color: theme.heading }]}>Personal Coach</Text>
       </View>
 
@@ -431,7 +433,7 @@ const TrainerScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  header: { paddingHorizontal: SIZES.padding, paddingTop: 60, paddingBottom: 8 },
+  header: { paddingHorizontal: SIZES.padding, paddingBottom: 8 },
   headerSub: { fontSize: 12, marginTop: 2 },
   appTitle: { fontSize: 20, fontWeight: 'bold' },
   searchContainer: { paddingHorizontal: SIZES.padding, marginBottom: 10 },
