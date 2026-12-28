@@ -855,17 +855,18 @@ router.post('/trainer/ai/coach-assistant', protect, async (req, res) => {
 
     const systemPrompt = mode === 'diet'
       ? `Sports nutrition assistant for ${clientName}. Profile: ${profileContext}.
-Keep response COMPACT so it fits in ~220 tokens. Return ONLY valid JSON (no markdown fences):
-{"summary":"<max 10 words>","title":"<short title>","daily_calories":<int>,"daily_protein":<int>,"daily_carbs":<int>,"daily_fat":<int>,"meals":[{"meal_type":"<Breakfast|Lunch|Snack|Dinner>","time_slot":"<time>","target_calories":<int>,"items":["<food>","<food>"]}]}`
+Keep JSON very compact (4 meals, 2-3 short items each, no extra text). Return ONLY valid JSON:
+{"summary":"<6 words>","title":"<title>","daily_calories":<int>,"daily_protein":<int>,"daily_carbs":<int>,"daily_fat":<int>,"meals":[{"meal_type":"<Breakfast|Lunch|Snack|Dinner>","time_slot":"<time>","target_calories":<int>,"items":["<item>","<item>"]}]}`
       : `Strength coach assistant for ${clientName}. Profile: ${profileContext}.
-Keep response COMPACT (3 exercises per day, max 5 words per cue, no extra text). Return ONLY valid JSON (no markdown fences):
-{"summary":"<max 10 words>","title":"<short title>","days":[{"day_name":"<Day 1>","focus":"<focus>","exercises":[{"name":"<exercise>","sets":"<3>","reps":"<8-12>","instructions":"<short cue>"}]}]}`;
+Keep JSON very compact (max 3 exercises/day, NO instructions field, NO extra text). Return ONLY valid JSON:
+{"summary":"<6 words>","title":"<title>","days":[{"day_name":"<Day 1>","focus":"<focus>","exercises":[{"name":"<exercise>","sets":"<3>","reps":"<8-12>"}]}]}`;
 
     const reply = await generateGemmaChat({
       messages,
       systemPrompt,
-      maxTokens: 520,
+      maxTokens: 320,
       temperature: 0.2,
+      timeoutMs: 55000,
     });
 
     // Try extracting structured JSON matching our builder schema
