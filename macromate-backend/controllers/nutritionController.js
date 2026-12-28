@@ -354,36 +354,81 @@ const estimateMealText = async (req, res) => {
   const qtyNum = qtyMatch ? parseFloat(qtyMatch[1]) : 1;
   const qtyUnit = (qtyMatch && qtyMatch[2]) ? qtyMatch[2] : '';
 
+  const UNIT_ALIASES = {
+    g: 'g', gm: 'g', gms: 'g', gram: 'g', grams: 'g',
+    kg: 'kg', kgs: 'kg', kilogram: 'kg',
+    ml: 'ml', l: 'l', liter: 'l', litre: 'l',
+    tbsp: 'tablespoon', tablespoon: 'tablespoon', tablespoons: 'tablespoon',
+    tsp: 'teaspoon', teaspoon: 'teaspoon', teaspoons: 'teaspoon',
+    scoop: 'scoop', scoops: 'scoop',
+    katori: 'katori', katoris: 'katori',
+    bowl: 'bowl', bowls: 'bowl',
+    plate: 'plate', plates: 'plate',
+    cup: 'cup', cups: 'cup',
+    glass: 'glass', glasses: 'glass',
+    slice: 'slice', slices: 'slice',
+    piece: 'piece', pieces: 'piece', pc: 'piece', pcs: 'piece',
+    roti: 'roti', rotis: 'roti',
+  };
+
+  const normalizedUnit = UNIT_ALIASES[qtyUnit] || qtyUnit;
+  const slugFood = normFood.replace(/\s+/g, '_');
+
   try {
-    // Tier 1: Shared food_table lookup (exact schema: calories_kcal, protein_g, carbs_g, fat_g per serving unit)
+    // Tier 1: Ranked food_table lookup (exact display_name / food_key first, then prefix, then shortest match)
     const [foodRows] = await db.query(
       `SELECT food_key, display_name, default_serving_unit, calories_kcal, protein_g, carbs_g, fat_g, fiber_g, source
        FROM food_table
        WHERE LOWER(display_name) LIKE ? OR LOWER(food_key) LIKE ?
+       ORDER BY
+         CASE
+           WHEN LOWER(display_name) = ? THEN 1
+           WHEN LOWER(food_key) = ? THEN 1
+           WHEN LOWER(display_name) LIKE ? THEN 2
+           WHEN LOWER(food_key) LIKE ? THEN 2
+           ELSE 3
+         END ASC,
+         LENGTH(display_name) ASC
        LIMIT 1`,
-      [`%${normFood}%`, `%${normFood.replace(/\s+/g, '_')}%`]
+      [
+        `%${normFood}%`,
+        `%${slugFood}%`,
+        normFood,
+        slugFood,
+        `${normFood}%`,
+        `${slugFood}%`,
+      ]
     ).catch(() => [[]]);
 
     if (foodRows && foodRows.length > 0) {
       const f = foodRows[0];
+      const defaultUnitKey = String(f.default_serving_unit || '100g').toLowerCase();
+
+      // Load unit weights from unit_table for exact cross-unit conversion
+      const [allUnits] = await db.query('SELECT unit_key, grams_per_unit FROM unit_table').catch(() => [[]]);
+      const unitGrams = { g: 1, ml: 1, kg: 1000, l: 1000, '100g': 100 };
+      for (const u of (allUnits || [])) {
+        if (u.unit_key && u.grams_per_unit) {
+          unitGrams[String(u.unit_key).toLowerCase()] = parseFloat(u.grams_per_unit);
+        }
+      }
+
+      const defaultGrams = unitGrams[defaultUnitKey] || 100;
       let scale = qtyNum;
 
-      if (qtyUnit === 'g' || qtyUnit === 'gm' || qtyUnit === 'gms' || qtyUnit === 'gram' || qtyUnit === 'grams' || qtyUnit === 'ml') {
-        const defaultUnitKey = String(f.default_serving_unit || 'serving').toLowerCase();
-        const [unitRows] = await db.query(
-          `SELECT grams_per_unit FROM unit_table WHERE LOWER(unit_key) = ? LIMIT 1`,
-          [defaultUnitKey]
-        ).catch(() => [[]]);
-        const baseGrams = unitRows && unitRows[0]?.grams_per_unit ? parseFloat(unitRows[0].grams_per_unit) : 100;
-        scale = baseGrams > 0 ? qtyNum / baseGrams : qtyNum / 100;
-      } else if (qtyUnit === 'kg') {
-        scale = (qtyNum * 1000) / 100;
+      if (normalizedUnit && unitGrams[normalizedUnit]) {
+        const requestedGrams = qtyNum * unitGrams[normalizedUnit];
+        scale = defaultGrams > 0 ? requestedGrams / defaultGrams : qtyNum;
+      } else if (defaultUnitKey === '100g' && !normalizedUnit) {
+        // Default bare quantity like "1" for a per-100g food = 100g serving
+        scale = qtyNum;
       }
 
       const calories = Math.round((parseFloat(f.calories_kcal) || 0) * scale);
       const protein = Math.round((parseFloat(f.protein_g) || 0) * scale);
       const carbs = Math.round((parseFloat(f.carbs_g) || 0) * scale);
       const fats = Math.round((parseFloat(f.fat_g) || 0) * scale);
+      const effectiveGrams = Math.round(scale * defaultGrams);
 
       return res.json({
         success: true,
@@ -393,10 +438,10 @@ const estimateMealText = async (req, res) => {
         protein,
         carbs,
         fats,
-        confidence: 0.95,
+        confidence: 0.96,
         inference_time_ms: Date.now() - startedAt,
         model_version: f.source || 'VyayamAI Food Table',
-        llm_summary: `Matched in verified food table for ${quantity}.`,
+        llm_summary: `Verified food table (${effectiveGrams}g est. · ${f.source || 'IFCT/USDA'}).`,
       });
     }
 
