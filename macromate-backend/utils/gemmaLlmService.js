@@ -62,6 +62,7 @@ async function callOpenAiCompatible({ messages, temperature, maxTokens, timeoutM
         messages,
         temperature,
         max_tokens: maxTokens,
+        keep_alive: -1,
         stream: false,
       }),
       signal: controller.signal,

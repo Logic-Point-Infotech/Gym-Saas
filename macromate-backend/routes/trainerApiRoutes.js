@@ -868,7 +868,7 @@ Tailor volume and exercises to the client's BMI, body type, goal, and limitation
     const reply = await generateGemmaChat({
       messages,
       systemPrompt,
-      maxTokens: 1500,
+      maxTokens: 900,
       temperature: 0.3,
     });
 
