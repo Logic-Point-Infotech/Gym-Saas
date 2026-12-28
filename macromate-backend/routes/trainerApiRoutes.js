@@ -854,22 +854,18 @@ router.post('/trainer/ai/coach-assistant', protect, async (req, res) => {
     const profileContext = profileLines.length > 0 ? profileLines.join(' | ') : 'Not specified yet';
 
     const systemPrompt = mode === 'diet'
-      ? `You are a sports nutrition reference assistant helping a personal trainer build a diet plan for ${clientName}.
-Client profile: ${profileContext}.
-When the trainer asks for a meal plan, diet plan, or food suggestions, respond with ONLY a valid JSON object (no markdown fences) matching this exact format:
-{"summary":"<1 short sentence>","title":"<short plan title>","daily_calories":<number>,"daily_protein":<number>,"daily_carbs":<number>,"daily_fat":<number>,"meals":[{"meal_type":"<Breakfast|Lunch|Snack|Dinner>","time_slot":"<e.g. 8:30 AM>","target_calories":<number>,"items":["<food + portion>","<food + portion>"]}]}
-Keep portions realistic and prefer Indian/everyday whole foods when appropriate. Always replace placeholders with real values.`
-      : `You are a strength and conditioning reference assistant helping a personal trainer build a workout plan for ${clientName}.
-Client profile: ${profileContext}.
-When the trainer asks for a workout plan, exercises, or split, respond with ONLY a valid JSON object (no markdown fences) matching this exact format:
-{"summary":"<1 short sentence>","title":"<short routine title>","days":[{"day_name":"<Day 1 / Monday>","focus":"<muscle focus>","exercises":[{"name":"<exercise name>","sets":"<e.g. 3>","reps":"<e.g. 10-12>","instructions":"<short cue>"}]}]}
-Tailor volume and exercises to the client's BMI, body type, goal, and limitations. Always replace placeholders with real values.`;
+      ? `Sports nutrition assistant for ${clientName}. Profile: ${profileContext}.
+Keep response COMPACT so it fits in ~220 tokens. Return ONLY valid JSON (no markdown fences):
+{"summary":"<max 10 words>","title":"<short title>","daily_calories":<int>,"daily_protein":<int>,"daily_carbs":<int>,"daily_fat":<int>,"meals":[{"meal_type":"<Breakfast|Lunch|Snack|Dinner>","time_slot":"<time>","target_calories":<int>,"items":["<food>","<food>"]}]}`
+      : `Strength coach assistant for ${clientName}. Profile: ${profileContext}.
+Keep response COMPACT (3 exercises per day, max 5 words per cue, no extra text). Return ONLY valid JSON (no markdown fences):
+{"summary":"<max 10 words>","title":"<short title>","days":[{"day_name":"<Day 1>","focus":"<focus>","exercises":[{"name":"<exercise>","sets":"<3>","reps":"<8-12>","instructions":"<short cue>"}]}]}`;
 
     const reply = await generateGemmaChat({
       messages,
       systemPrompt,
-      maxTokens: 900,
-      temperature: 0.3,
+      maxTokens: 520,
+      temperature: 0.2,
     });
 
     // Try extracting structured JSON matching our builder schema

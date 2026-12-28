@@ -97,7 +97,7 @@ export default function CoachReferenceChat({ mode = 'workout', selectedClient, o
           notes: notes.trim() || undefined,
         },
         messages: nextHistory,
-      });
+      }, { timeout: 60000 });
 
       const reply = res?.data?.reply;
       const plan = res?.data?.structured_plan || null;
