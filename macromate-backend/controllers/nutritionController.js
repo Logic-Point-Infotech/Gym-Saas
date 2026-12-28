@@ -2,7 +2,7 @@
 const db = require('../config/db');
 const crypto = require('crypto');
 const fs = require('fs');
-const { generateNemotronSummary } = require('../utils/nemotronLlmService');
+const { generateGemmaVision, GEMMA_MODEL_ID } = require('../utils/gemmaLlmService');
 
 function generateCuid() {
   return 'c' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex');
@@ -157,19 +157,9 @@ const getNutritionHistory = async (req, res, next) => {
 };
 
 // Helper to normalize MEAL_AI_URL to the FastAPI /predict endpoint
-function buildMealAiPredictUrl(rawUrl) {
-  const trimmed = rawUrl.trim().replace(/\/+$/, '');
-  const baseUrl = /\/predict$/i.test(trimmed) ? trimmed : `${trimmed}/predict`;
-  const url = new URL(baseUrl);
-  if (!url.searchParams.has('include_nutrition_hint')) {
-    url.searchParams.set('include_nutrition_hint', 'true');
-  }
-  return url.toString();
-}
-
 /**
- * Analyzes meal photo exclusively via the live MealAI YOLO FastAPI service (mealai/src/api/main.py).
- * No mock/filename/hardcoded fallbacks: any configuration, connectivity, model, or detection error
+ * Analyzes meal photo via Cloud Gemma 3 Vision (Google AI Studio).
+ * No mock/filename/hardcoded fallbacks: any configuration, connectivity, or detection error
  * is returned directly to the client screen.
  */
 const analyzeMealImage = async (req, res, next) => {
@@ -191,82 +181,74 @@ const analyzeMealImage = async (req, res, next) => {
     }
   };
 
-  const rawMealAiUrl = (process.env.MEAL_AI_URL || '').trim();
-  if (!rawMealAiUrl) {
-    cleanupTempFile();
-    return res.status(503).json({
-      success: false,
-      error_code: 'MEAL_AI_NOT_CONFIGURED',
-      message: 'MealAI YOLO service is not configured. Set MEAL_AI_URL on the backend to your live mealai FastAPI endpoint.'
-    });
-  }
-
-  let predictUrl;
-  try {
-    predictUrl = buildMealAiPredictUrl(rawMealAiUrl);
-  } catch (urlErr) {
-    cleanupTempFile();
-    return res.status(500).json({
-      success: false,
-      error_code: 'MEAL_AI_INVALID_URL',
-      message: `Invalid MEAL_AI_URL configuration: ${urlErr.message}`
-    });
-  }
-
+  const startedAt = Date.now();
   const imageUrl = req.file.path || `/uploads/${req.file.filename}`;
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 30000);
 
   try {
     const fileBuffer = fs.readFileSync(req.file.path);
-    const blob = new Blob([fileBuffer], { type: req.file.mimetype || 'image/jpeg' });
-    const formData = new FormData();
-    formData.append('file', blob, req.file.originalname || 'meal.jpg');
+    const mimeType = req.file.mimetype || 'image/jpeg';
 
-    const response = await fetch(predictUrl, {
-      method: 'POST',
-      body: formData,
-      signal: controller.signal,
+    const prompt = `Identify every visible food item in this meal photo (especially Indian and international dishes, breads, curries, sides, chutneys, drinks).
+Estimate realistic serving weights and nutrition macros based on the visible portions.
+
+Return ONLY valid JSON with NO markdown fences and NO extra text using this exact schema:
+{
+  "items": [
+    {
+      "name": "Dish Name",
+      "portion": "e.g. 2 medium pieces (~120g)",
+      "calories": 280,
+      "protein_g": 6,
+      "carbs_g": 34,
+      "fat_g": 13,
+      "fiber_g": 3,
+      "confidence": 0.92
+    }
+  ],
+  "summary": "Brief 1-2 sentence practical note about this meal's macros and recovery value."
+}
+
+If no food is clearly visible in the photo, return: {"items": [], "summary": "No food clearly visible."}`;
+
+    const systemPrompt = 'You are an accurate nutrition and food vision analyst for VyayamAI. Be conservative with portion estimates, distinguish similar Indian foods carefully (e.g. samosa vs dosa, pav bhaji vs dal), and return strictly valid JSON.';
+
+    const rawOutput = await generateGemmaVision({
+      imageBuffer: fileBuffer,
+      mimeType,
+      prompt,
+      systemPrompt,
+      maxTokens: 900,
+      temperature: 0.15,
     });
 
-    const rawText = await response.text();
-    let mealData = null;
-    try {
-      mealData = rawText ? JSON.parse(rawText) : null;
-    } catch {
-      mealData = null;
-    }
-
-    if (!response.ok) {
-      const remoteError = mealData?.detail || mealData?.message || rawText || `MealAI returned HTTP ${response.status}`;
-      console.error(`[MealAI Remote Error] HTTP ${response.status}: ${remoteError}`);
-      return res.status(response.status).json({
-        success: false,
-        error_code: 'MEAL_AI_SERVICE_ERROR',
-        message: `MealAI YOLO error (${response.status}): ${remoteError}`
-      });
-    }
-
-    if (!mealData || !Array.isArray(mealData.detections)) {
+    const jsonMatch = String(rawOutput || '').match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
       return res.status(502).json({
         success: false,
         error_code: 'MEAL_AI_INVALID_RESPONSE',
-        message: 'MealAI YOLO returned an unexpected response format.'
+        message: 'Vision model returned an unexpected response format. Please try again.'
       });
     }
 
-    if (mealData.detections.length === 0) {
+    let parsed = null;
+    try {
+      parsed = JSON.parse(jsonMatch[0]);
+    } catch {
+      return res.status(502).json({
+        success: false,
+        error_code: 'MEAL_AI_PARSE_ERROR',
+        message: 'Could not parse meal analysis response. Please try again.'
+      });
+    }
+
+    const items = Array.isArray(parsed?.items) ? parsed.items.filter(it => it && it.name) : [];
+    if (items.length === 0) {
       return res.status(422).json({
         success: false,
         error_code: 'NO_FOOD_DETECTED',
-        message: 'No food items were detected by the YOLO model. Try taking a clearer photo with better lighting.'
+        message: 'No food items were detected in this photo. Try taking a clearer photo with better lighting.'
       });
     }
-
-    const detectedNames = mealData.detections.map((d) => {
-      const hint = d.default_nutrition_hint;
-      return hint?.display_name || d.food_name;
-    });
 
     let totalCal = 0;
     let totalP = 0;
@@ -274,58 +256,59 @@ const analyzeMealImage = async (req, res, next) => {
     let totalF = 0;
     let totalFiber = 0;
 
-    mealData.detections.forEach((d) => {
-      const hint = d.default_nutrition_hint;
-      if (hint && hint.supported !== false) {
-        totalCal += parseFloat(hint.calories_kcal ?? hint.calories) || 0;
-        totalP += parseFloat(hint.protein_g) || 0;
-        totalC += parseFloat(hint.carbs_g ?? hint.carbohydrates_g) || 0;
-        totalF += parseFloat(hint.fat_g) || 0;
-        totalFiber += parseFloat(hint.fiber_g) || 0;
-      }
+    const detections = items.map((it) => {
+      const cal = Math.max(0, parseFloat(it.calories) || 0);
+      const p = Math.max(0, parseFloat(it.protein_g) || 0);
+      const c = Math.max(0, parseFloat(it.carbs_g) || 0);
+      const f = Math.max(0, parseFloat(it.fat_g) || 0);
+      const fib = Math.max(0, parseFloat(it.fiber_g) || 0);
+      const conf = Number.isFinite(Number(it.confidence)) ? Math.max(0, Math.min(1, Number(it.confidence))) : 0.85;
+
+      totalCal += cal;
+      totalP += p;
+      totalC += c;
+      totalF += f;
+      totalFiber += fib;
+
+      return {
+        food_name: String(it.name).trim(),
+        portion: it.portion ? String(it.portion).trim() : null,
+        confidence: conf,
+        calories: Math.round(cal),
+        protein_g: Math.round(p),
+        carbs_g: Math.round(c),
+        fat_g: Math.round(f),
+        fiber_g: Math.round(fib),
+      };
     });
 
-    // Optional LLM summary enrichment (never fails the real YOLO result)
-    let llmSummary = null;
-    try {
-      const prompt = `Analyze this meal: ${detectedNames.join(', ')} providing Total Calories: ${Math.round(totalCal)} kcal, Protein: ${Math.round(totalP)}g, Carbs: ${Math.round(totalC)}g, Fats: ${Math.round(totalF)}g. Write a brief 2-sentence summary explaining its nutritional value for workout recovery and fitness in simple language.`;
-      llmSummary = await generateNemotronSummary(prompt);
-    } catch (llmErr) {
-      console.warn(`[MealAI LLM Summary Warning] ${llmErr.message}`);
-    }
+    const detectedNames = detections.map(d => d.food_name);
+    const avgConfidence = detections.reduce((s, d) => s + d.confidence, 0) / detections.length;
 
     return res.json({
       success: true,
       image_url: imageUrl,
       detected_foods: detectedNames,
-      detections: mealData.detections,
+      detections,
       calories: Math.round(totalCal),
       protein: Math.round(totalP),
       carbs: Math.round(totalC),
       fats: Math.round(totalF),
       fiber: Math.round(totalFiber),
-      confidence: mealData.detections[0]?.confidence ?? null,
-      inference_time_ms: mealData.inference_time_ms ?? null,
-      model_version: mealData.model_version || null,
-      llm_model: llmSummary ? 'vyayamai-ai' : null,
-      llm_summary: llmSummary
+      confidence: Number(avgConfidence.toFixed(2)),
+      inference_time_ms: Date.now() - startedAt,
+      model_version: GEMMA_MODEL_ID,
+      llm_model: 'vyayamai-vision',
+      llm_summary: typeof parsed?.summary === 'string' ? parsed.summary.trim() : null,
     });
   } catch (aiErr) {
-    console.error(`[MealAI Request Failed] ${aiErr.message}`);
-    if (aiErr.name === 'AbortError') {
-      return res.status(504).json({
-        success: false,
-        error_code: 'MEAL_AI_TIMEOUT',
-        message: 'MealAI YOLO service timed out after 30 seconds. Please try again.'
-      });
-    }
-    return res.status(502).json({
+    console.error(`[MealAI Gemma Vision Error] ${aiErr.message}`);
+    return res.status(aiErr.status || 502).json({
       success: false,
-      error_code: 'MEAL_AI_UNREACHABLE',
-      message: `Unable to reach MealAI YOLO service: ${aiErr.message}`
+      error_code: aiErr.code || 'MEAL_AI_ERROR',
+      message: aiErr.message || 'Unable to analyze meal photo right now.'
     });
   } finally {
-    clearTimeout(timeoutId);
     cleanupTempFile();
   }
 };

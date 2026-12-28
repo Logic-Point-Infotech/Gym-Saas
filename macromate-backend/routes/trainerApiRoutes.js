@@ -3,7 +3,7 @@ const router = express.Router();
 const db = require('../config/db');
 const crypto = require('crypto');
 const { protect } = require('../middlewares/authMiddleware');
-const { generateNemotronSummary, NEMOTRON_MODEL_ID } = require('../utils/nemotronLlmService');
+const { generateGemmaText, generateGemmaChat, GEMMA_MODEL_ID } = require('../utils/gemmaLlmService');
 
 function generateCuid() {
   return 'c' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex');
@@ -778,7 +778,7 @@ router.get('/tips/daily', async (req, res) => {
 
     const systemPrompt = 'You are VyayamAI Sports Science Assistant, an expert sports scientist and nutritionist. Output strictly a valid JSON array of 5 short actionable one-sentence strings with no markdown fences, headers, or model names.';
 
-    const rawOutput = await generateNemotronSummary(prompt, systemPrompt, 500);
+    const rawOutput = await generateGemmaText(prompt, systemPrompt, 500);
     let tips = [];
     try {
       const jsonMatch = String(rawOutput || '').match(/\[[\s\S]*\]/);
@@ -821,6 +821,73 @@ router.get('/tips/daily', async (req, res) => {
   } catch (err) {
     console.error(`[/tips/daily Error] ${err.message}`);
     return res.status(500).json({ message: 'Failed to load daily tips', tips: [] });
+  }
+});
+
+// --- TRAINER REFERENCE COACH ASSISTANT (WORKOUTS & DIET CHATBOT, POWERED BY GEMMA) ---
+router.post('/trainer/ai/coach-assistant', protect, async (req, res) => {
+  try {
+    const role = String(req.user?.role || '').toLowerCase();
+    if (!['trainer', 'coach', 'admin', 'gym_owner'].includes(role)) {
+      return res.status(403).json({ message: 'Only trainers can access the coach planning assistant.' });
+    }
+
+    const mode = req.body?.mode === 'diet' ? 'diet' : 'workout';
+    const clientName = String(req.body?.clientName || 'Client').trim();
+    const metrics = req.body?.clientMetrics && typeof req.body.clientMetrics === 'object' ? req.body.clientMetrics : {};
+    const messages = Array.isArray(req.body?.messages) ? req.body.messages : [];
+
+    if (messages.length === 0) {
+      return res.status(400).json({ message: 'Please enter a message or client details.' });
+    }
+
+    const profileLines = [];
+    if (metrics.bmi) profileLines.push(`BMI: ${metrics.bmi}`);
+    if (metrics.heightCm) profileLines.push(`Height: ${metrics.heightCm} cm`);
+    if (metrics.weightKg) profileLines.push(`Weight: ${metrics.weightKg} kg`);
+    if (metrics.bodyType) profileLines.push(`Body type: ${metrics.bodyType}`);
+    if (metrics.goal) profileLines.push(`Goal: ${metrics.goal}`);
+    if (mode === 'diet' && metrics.dietPreference) profileLines.push(`Diet preference: ${metrics.dietPreference}`);
+    if (metrics.experience) profileLines.push(`Experience: ${metrics.experience}`);
+    if (metrics.notes) profileLines.push(`Notes/limitations: ${metrics.notes}`);
+
+    const profileContext = profileLines.length > 0 ? profileLines.join(' | ') : 'Not specified yet';
+
+    const systemPrompt = mode === 'diet'
+      ? `You are a practical sports nutrition reference assistant helping a certified personal trainer draft a custom diet plan for their client (${clientName}).
+Client profile: ${profileContext}.
+Guidelines:
+- Suggest practical, realistic meal structures (favor Indian and everyday whole foods when appropriate).
+- Include approximate daily calories and protein/carb/fat gram targets.
+- List Breakfast, Lunch, Snack, and Dinner ideas with clear portion sizes.
+- Keep formatting clean with plain text and short bullets (no heavy markdown tables).
+- Remind the trainer briefly that this is a reference draft to review and tailor for their client (not medical advice).`
+      : `You are a practical strength and conditioning reference assistant helping a certified personal trainer draft a custom workout plan for their client (${clientName}).
+Client profile: ${profileContext}.
+Guidelines:
+- Suggest specific exercises organized by day/split with sets, reps, and short rest/form cues.
+- Tailor volume, exercise selection, and intensity to the client's BMI, body type, goal, and any noted limitations.
+- Keep formatting clean with plain text and short bullets (no heavy markdown tables).
+- Remind the trainer briefly that this is a reference draft to review and tailor for their client (not medical advice).`;
+
+    const reply = await generateGemmaChat({
+      messages,
+      systemPrompt,
+      maxTokens: 1100,
+      temperature: 0.4,
+    });
+
+    return res.json({
+      reply,
+      mode,
+      model: 'vyayamai-coach',
+    });
+  } catch (err) {
+    console.error('[/trainer/ai/coach-assistant Error]', err.message);
+    return res.status(err.status || 502).json({
+      message: err.message || 'Unable to reach coach assistant right now.',
+      error_code: err.code || 'COACH_ASSISTANT_ERROR',
+    });
   }
 });
 

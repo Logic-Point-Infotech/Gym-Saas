@@ -1,7 +1,7 @@
 // macromate-backend/controllers/healthController.js
 const db = require('../config/db');
 const fs = require('fs');
-const { generateNemotronSummary } = require('../utils/nemotronLlmService');
+const { generateGemmaText } = require('../utils/gemmaLlmService');
 
 const getHealthMetrics = async (req, res, next) => {
   try {
@@ -137,7 +137,7 @@ Provide a clear 4-section wellness summary:
 3. CARDIOVASCULAR WELLNESS: Explain what the listed lipid values represent in general wellness terms.
 4. GENERAL LIFESTYLE HABITS: Suggest 3 general fitness and nutrition habits and remind the user to review their report with a qualified physician.`;
 
-  const llmSummary = await generateNemotronSummary(
+  const llmSummary = await generateGemmaText(
     prompt,
     'You are VyayamAI Wellness Assistant. Explain lab values clearly for educational and fitness wellness purposes only. Never diagnose medical conditions or replace a licensed physician. Always include a brief reminder to consult a healthcare professional.',
     1500

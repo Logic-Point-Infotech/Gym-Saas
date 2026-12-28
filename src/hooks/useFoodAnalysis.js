@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Alert, Platform, PermissionsAndroid, Linking } from 'react-native';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
-import { detectFoodOnDevice } from '../services/mealAiOnDevice';
+import client from '../api/client';
 
 const useFoodAnalysis = (onSuccess) => {
   const [cameraStep, setCameraStep] = useState('capture');
@@ -12,7 +12,7 @@ const useFoodAnalysis = (onSuccess) => {
     calories: 0,
     protein: 0,
     carbs: 0,
-    fats: 0
+    fats: 0,
   });
   const [analysisMeta, setAnalysisMeta] = useState({
     confidence: null,
@@ -35,7 +35,7 @@ const useFoodAnalysis = (onSuccess) => {
             buttonNeutral: 'Ask Me Later',
             buttonNegative: 'Cancel',
             buttonPositive: 'OK',
-          },
+          }
         );
         return granted === PermissionsAndroid.RESULTS.GRANTED;
       } catch (err) {
@@ -64,7 +64,9 @@ const useFoodAnalysis = (onSuccess) => {
 
     const options = {
       mediaType: 'photo',
-      quality: 0.8,
+      quality: 0.75,
+      maxWidth: 1280,
+      maxHeight: 1280,
       includeBase64: false,
     };
 
@@ -92,32 +94,43 @@ const useFoodAnalysis = (onSuccess) => {
     setCameraStep('analysing');
 
     try {
-      const result = await detectFoodOnDevice(asset.uri, {
-        confThreshold: 0.25,
-        iouThreshold: 0.45,
+      const formData = new FormData();
+      formData.append('image', {
+        uri: Platform.OS === 'ios' ? asset.uri.replace('file://', '') : asset.uri,
+        type: asset.type || 'image/jpeg',
+        name: asset.fileName || `meal_${Date.now()}.jpg`,
       });
 
+      const response = await client.post('/nutrition/analyze', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+
+      const data = response?.data;
+      if (!data || data.success === false || !Array.isArray(data.detected_foods) || data.detected_foods.length === 0) {
+        throw new Error(data?.message || 'No food items detected. Please try again with a clearer photo.');
+      }
+
       setIsAnalysing(false);
-      setDetectedItems(result.detected_foods);
+      setDetectedItems(data.detected_foods);
       setAnalyzedNutrition({
-        calories: result.calories,
-        protein: result.protein,
-        carbs: result.carbs,
-        fats: result.fats,
+        calories: Math.round(data.calories || 0),
+        protein: Math.round(data.protein || 0),
+        carbs: Math.round(data.carbs || 0),
+        fats: Math.round(data.fats || 0),
       });
       setAnalysisMeta({
-        confidence: result.confidence,
-        modelVersion: result.model_version,
-        inferenceTimeMs: result.inference_time_ms,
-        llmSummary: result.llm_summary,
-        detections: result.detections,
+        confidence: data.confidence ?? null,
+        modelVersion: data.model_version || 'gemma-3-27b-it',
+        inferenceTimeMs: data.inference_time_ms ?? null,
+        llmSummary: data.llm_summary || null,
+        detections: Array.isArray(data.detections) ? data.detections : [],
       });
       setCameraStep('results');
     } catch (err) {
-      console.error('[On-Device MealAI Error]', err);
+      console.error('[Meal Vision Error]', err?.message || err);
       setIsAnalysing(false);
-      const errorMsg = err.message || 'Unable to run on-device YOLO food detection.';
-      setAnalysisError(errorMsg);
+      const serverMsg = err?.response?.data?.message || err?.message;
+      setAnalysisError(serverMsg || 'Unable to analyze meal photo right now. Please try again.');
       setCameraStep('error');
     }
   };
@@ -156,7 +169,7 @@ const useFoodAnalysis = (onSuccess) => {
     isAnalysing,
     handleCapture,
     confirmAndLog,
-    resetFlow
+    resetFlow,
   };
 };
 

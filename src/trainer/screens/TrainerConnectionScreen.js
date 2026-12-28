@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../theme/colors';
 import { AuthContext } from '../../context/AuthContext';
 import client from '../../api/client';
+import CoachReferenceChat from '../components/CoachReferenceChat';
 
 const createEmptyExercise = () => ({
   id: `ex_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
@@ -550,6 +551,9 @@ const TrainerConnectionScreen = () => {
                   )}
                 </View>
 
+                {/* Reference Workout Assistant Chatbot */}
+                <CoachReferenceChat mode="workout" selectedClient={selectedClient} />
+
                 {/* Custom Workout Builder */}
                 <View style={styles.card}>
                   <Text style={styles.cardTitle}>Build & Publish Custom Workout</Text>
@@ -693,6 +697,9 @@ const TrainerConnectionScreen = () => {
                     <Text style={[styles.cardSub, { marginBottom: 0 }]}>No custom diet plan assigned to {selectedClient?.name} yet.</Text>
                   )}
                 </View>
+
+                {/* Reference Diet Assistant Chatbot */}
+                <CoachReferenceChat mode="diet" selectedClient={selectedClient} />
 
                 {/* Custom Diet Builder */}
                 <View style={styles.card}>
