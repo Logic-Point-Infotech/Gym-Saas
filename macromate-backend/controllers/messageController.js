@@ -1,5 +1,17 @@
 // macromate-backend/controllers/messageController.js
 const db = require('../config/db');
+const { encryptChatMessage, decryptChatMessage } = require('../utils/chatCrypto');
+
+function decryptMessageRow(row) {
+  if (!row) return row;
+  const plain = decryptChatMessage(row.content || row.message || '');
+  return {
+    ...row,
+    content: plain,
+    message: plain,
+    encrypted: true,
+  };
+}
 
 // Get messages between current user and target user
 const getMessages = async (req, res, next) => {
@@ -32,7 +44,8 @@ const getMessages = async (req, res, next) => {
       [targetUserId, currentUserId]
     ).catch(() => {});
 
-    return res.json({ count: messages.length, data: messages || [] });
+    const decrypted = (messages || []).map(decryptMessageRow);
+    return res.json({ count: decrypted.length, data: decrypted });
   } catch (err) {
     console.error(`[getMessages Error] ${err.message}`);
     return res.status(500).json({ message: 'Failed to retrieve messages' });
@@ -65,7 +78,8 @@ const getConversation = async (req, res, next) => {
       [user1, user2, user2, user1]
     );
 
-    return res.json({ count: messages.length, data: messages || [] });
+    const decrypted = (messages || []).map(decryptMessageRow);
+    return res.json({ count: decrypted.length, data: decrypted });
   } catch (err) {
     console.error(`[getConversation Error] ${err.message}`);
     return res.json({ count: 0, data: [] });
@@ -105,11 +119,12 @@ const sendMessage = async (req, res, next) => {
     }
 
     const cleanMessage = message.trim();
+    const encryptedContent = encryptChatMessage(cleanMessage);
 
     const [result] = await db.query(
       `INSERT INTO messages (sender_id, receiver_id, content, is_read, created_at)
        VALUES (?, ?, ?, FALSE, NOW())`,
-      [currentUserId, receiver_id, cleanMessage]
+      [currentUserId, receiver_id, encryptedContent]
     );
 
     const insertedMsgId = result.insertId || Date.now();
@@ -122,6 +137,7 @@ const sendMessage = async (req, res, next) => {
         receiver_id,
         content: cleanMessage,
         message: cleanMessage,
+        encrypted: true,
         is_read: false,
         created_at: new Date().toISOString()
       }

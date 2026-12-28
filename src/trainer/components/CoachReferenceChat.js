@@ -1,5 +1,6 @@
 // src/trainer/components/CoachReferenceChat.js
-import React, { useState, useEffect } from 'react';
+// Floating PiP Reference Coach Assistant for Workout & Diet tabs
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,7 +9,11 @@ import {
   TextInput,
   ActivityIndicator,
   ScrollView,
+  Modal,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { colors } from '../theme/colors';
 import client from '../../api/client';
@@ -17,9 +22,26 @@ const BODY_TYPES = ['Ectomorph', 'Mesomorph', 'Endomorph'];
 const GOALS = ['Fat Loss', 'Muscle Gain', 'Recomp', 'Strength'];
 const DIET_PREFS = ['Veg', 'Non-Veg', 'Eggetarian', 'Vegan'];
 
+const QUICK_PROMPTS = {
+  workout: [
+    '4-day hypertrophy split',
+    'Beginner full-body plan',
+    'Fat-loss strength + cardio',
+  ],
+  diet: [
+    'High-protein veg meal plan',
+    'Lean bulk Indian meals',
+    '2000 kcal fat-loss day',
+  ],
+};
+
 export default function CoachReferenceChat({ mode = 'workout', selectedClient }) {
+  const insets = useSafeAreaInsets();
+  const scrollRef = useRef(null);
   const isDiet = mode === 'diet';
-  const [expanded, setExpanded] = useState(false);
+
+  const [open, setOpen] = useState(false);
+  const [showMetrics, setShowMetrics] = useState(false);
 
   const [bmi, setBmi] = useState('');
   const [heightCm, setHeightCm] = useState('');
@@ -44,14 +66,17 @@ export default function CoachReferenceChat({ mode = 'workout', selectedClient })
     }
   }, [selectedClient?.id, mode]);
 
+  useEffect(() => {
+    if (open && messages.length > 0) {
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    }
+  }, [messages.length, open]);
+
   const handleSend = async (overridePrompt) => {
     const text = (typeof overridePrompt === 'string' ? overridePrompt : input).trim();
-    const defaultPrompt = isDiet
-      ? `Suggest a practical daily reference diet plan for ${selectedClient?.name || 'this client'} with macros and meal portions.`
-      : `Suggest a structured weekly reference workout plan for ${selectedClient?.name || 'this client'} with exercises, sets, and reps.`;
+    if (!text) return;
 
-    const finalText = text || defaultPrompt;
-    const nextHistory = [...messages, { role: 'user', content: finalText }];
+    const nextHistory = [...messages, { role: 'user', content: text }];
     setMessages(nextHistory);
     setInput('');
     setErrorMsg('');
@@ -79,7 +104,6 @@ export default function CoachReferenceChat({ mode = 'workout', selectedClient })
     } catch (err) {
       const msg = err?.response?.data?.message || err?.message || 'Unable to generate reference plan.';
       setErrorMsg(msg);
-      // Roll back the user message if server failed so user can retry cleanly
       setMessages(messages);
       setInput(text);
     } finally {
@@ -87,218 +111,332 @@ export default function CoachReferenceChat({ mode = 'workout', selectedClient })
     }
   };
 
+  const metricsSummary = [
+    bmi ? `BMI ${bmi}` : null,
+    bodyType || null,
+    goal || null,
+    isDiet && dietPreference ? dietPreference : null,
+  ].filter(Boolean).join(' · ');
+
   return (
-    <View style={styles.container}>
+    <>
+      {/* Floating PiP Trigger Button */}
       <TouchableOpacity
-        style={styles.headerRow}
-        onPress={() => setExpanded((prev) => !prev)}
-        activeOpacity={0.8}
+        style={[styles.fab, { bottom: Math.max(insets.bottom, 12) + 8 }]}
+        onPress={() => setOpen(true)}
+        activeOpacity={0.88}
       >
-        <View style={styles.headerLeft}>
-          <View style={styles.iconBadge}>
-            <Ionicons
-              name={isDiet ? 'restaurant-outline' : 'barbell-outline'}
-              size={16}
-              color={colors.accent}
-            />
-          </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.title} numberOfLines={1}>
-              {isDiet ? 'Diet Reference Assistant' : 'Workout Reference Assistant'}
-            </Text>
-            <Text style={styles.subtitle} numberOfLines={1}>
-              Enter BMI, body type & goal for draft suggestions
-            </Text>
-          </View>
-        </View>
         <Ionicons
-          name={expanded ? 'chevron-up' : 'chevron-down'}
+          name={isDiet ? 'restaurant' : 'chatbubble-ellipses'}
           size={20}
-          color={colors.textSecondary}
+          color={colors.onPrimary}
         />
+        <Text style={styles.fabText}>{isDiet ? 'Diet AI' : 'Coach AI'}</Text>
       </TouchableOpacity>
 
-      {expanded && (
-        <View style={styles.body}>
-          {/* Quick Client Metrics */}
-          <View style={styles.metricsRow}>
-            <TextInput
-              style={styles.metricInput}
-              placeholder="BMI"
-              placeholderTextColor={colors.textMuted}
-              keyboardType="decimal-pad"
-              value={bmi}
-              onChangeText={setBmi}
-            />
-            <TextInput
-              style={styles.metricInput}
-              placeholder="Height cm"
-              placeholderTextColor={colors.textMuted}
-              keyboardType="numeric"
-              value={heightCm}
-              onChangeText={setHeightCm}
-            />
-            <TextInput
-              style={styles.metricInput}
-              placeholder="Weight kg"
-              placeholderTextColor={colors.textMuted}
-              keyboardType="decimal-pad"
-              value={weightKg}
-              onChangeText={setWeightKg}
-            />
-          </View>
-
-          {/* Body Type */}
-          <Text style={styles.chipLabel}>BODY TYPE</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-            {BODY_TYPES.map((bt) => {
-              const active = bodyType === bt;
-              return (
-                <TouchableOpacity
-                  key={bt}
-                  style={[styles.chip, active && styles.chipActive]}
-                  onPress={() => setBodyType(active ? '' : bt)}
-                >
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{bt}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-
-          {/* Goal */}
-          <Text style={styles.chipLabel}>GOAL</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-            {GOALS.map((g) => {
-              const active = goal === g;
-              return (
-                <TouchableOpacity
-                  key={g}
-                  style={[styles.chip, active && styles.chipActive]}
-                  onPress={() => setGoal(g)}
-                >
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{g}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-
-          {/* Diet Preference (Diet tab only) */}
-          {isDiet && (
-            <>
-              <Text style={styles.chipLabel}>DIET PREFERENCE</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-                {DIET_PREFS.map((dp) => {
-                  const active = dietPreference === dp;
-                  return (
-                    <TouchableOpacity
-                      key={dp}
-                      style={[styles.chip, active && styles.chipActive]}
-                      onPress={() => setDietPreference(dp)}
-                    >
-                      <Text style={[styles.chipText, active && styles.chipTextActive]}>{dp}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            </>
-          )}
-
-          {/* Extra notes */}
-          <TextInput
-            style={styles.notesInput}
-            placeholder={
-              isDiet
-                ? 'Allergies, budget, meal timing (optional)'
-                : 'Injuries, days/week, equipment (optional)'
-            }
-            placeholderTextColor={colors.textMuted}
-            value={notes}
-            onChangeText={setNotes}
+      {/* Floating PiP Chat Drawer */}
+      <Modal
+        visible={open}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setOpen(false)}
+      >
+        <View style={styles.backdrop}>
+          <TouchableOpacity
+            style={styles.backdropTouch}
+            activeOpacity={1}
+            onPress={() => setOpen(false)}
           />
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={[styles.pipSheet, { paddingBottom: Math.max(insets.bottom, 14) }]}
+          >
+            {/* Drag Handle */}
+            <View style={styles.handle} />
 
-          {/* Messages */}
-          {messages.length > 0 && (
-            <View style={styles.threadBox}>
-              <View style={styles.threadHeader}>
-                <Text style={styles.threadLabel}>REFERENCE SUGGESTIONS</Text>
-                <TouchableOpacity onPress={() => { setMessages([]); setErrorMsg(''); }}>
-                  <Text style={styles.clearText}>Clear</Text>
-                </TouchableOpacity>
-              </View>
-              {messages.map((m, idx) => (
-                <View
-                  key={idx}
-                  style={[
-                    styles.bubble,
-                    m.role === 'user' ? styles.bubbleUser : styles.bubbleAssistant,
-                  ]}
-                >
-                  <Text
-                    selectable
-                    style={[
-                      styles.bubbleText,
-                      m.role === 'user' ? styles.bubbleTextUser : styles.bubbleTextAssistant,
-                    ]}
-                  >
-                    {m.content}
+            {/* Header */}
+            <View style={styles.header}>
+              <View style={styles.headerLeft}>
+                <View style={styles.iconCircle}>
+                  <Ionicons
+                    name={isDiet ? 'restaurant-outline' : 'barbell-outline'}
+                    size={17}
+                    color={colors.accent}
+                  />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.title} numberOfLines={1}>
+                    {isDiet ? 'Diet Assistant' : 'Workout Assistant'}
+                  </Text>
+                  <Text style={styles.subtitle} numberOfLines={1}>
+                    {selectedClient?.name || 'Client'} · Reference Chat
                   </Text>
                 </View>
-              ))}
+              </View>
+
+              <View style={styles.headerActions}>
+                {messages.length > 0 && (
+                  <TouchableOpacity
+                    style={styles.smallIconBtn}
+                    onPress={() => { setMessages([]); setErrorMsg(''); }}
+                  >
+                    <Ionicons name="trash-outline" size={16} color={colors.textSecondary} />
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity style={styles.smallIconBtn} onPress={() => setOpen(false)}>
+                  <Ionicons name="close" size={20} color={colors.heading} />
+                </TouchableOpacity>
+              </View>
             </View>
-          )}
 
-          {errorMsg ? (
-            <Text style={styles.errorText}>{errorMsg}</Text>
-          ) : null}
-
-          {/* Input + Send */}
-          <View style={styles.promptRow}>
-            <TextInput
-              style={styles.promptInput}
-              placeholder={
-                isDiet
-                  ? 'Ask for meal plan or macro split...'
-                  : 'Ask for exercises, split or alternatives...'
-              }
-              placeholderTextColor={colors.textMuted}
-              value={input}
-              onChangeText={setInput}
-              multiline={false}
-            />
+            {/* Collapsible Client Details Pill */}
             <TouchableOpacity
-              style={[styles.sendBtn, sending && { opacity: 0.6 }]}
-              onPress={() => handleSend()}
-              disabled={sending}
+              style={styles.detailsToggle}
+              onPress={() => setShowMetrics((prev) => !prev)}
+              activeOpacity={0.8}
             >
-              {sending ? (
-                <ActivityIndicator size="small" color={colors.onPrimary} />
-              ) : (
-                <Ionicons name="arrow-up" size={18} color={colors.onPrimary} />
-              )}
+              <Ionicons name="options-outline" size={14} color={colors.accent} />
+              <Text style={styles.detailsToggleText} numberOfLines={1}>
+                {metricsSummary || 'Add BMI, body type & goal'}
+              </Text>
+              <Ionicons
+                name={showMetrics ? 'chevron-up' : 'chevron-down'}
+                size={15}
+                color={colors.textSecondary}
+              />
             </TouchableOpacity>
-          </View>
+
+            {showMetrics && (
+              <View style={styles.metricsPanel}>
+                <View style={styles.metricsRow}>
+                  <TextInput
+                    style={styles.metricInput}
+                    placeholder="BMI"
+                    placeholderTextColor={colors.textMuted}
+                    keyboardType="decimal-pad"
+                    value={bmi}
+                    onChangeText={setBmi}
+                  />
+                  <TextInput
+                    style={styles.metricInput}
+                    placeholder="Height cm"
+                    placeholderTextColor={colors.textMuted}
+                    keyboardType="numeric"
+                    value={heightCm}
+                    onChangeText={setHeightCm}
+                  />
+                  <TextInput
+                    style={styles.metricInput}
+                    placeholder="Weight kg"
+                    placeholderTextColor={colors.textMuted}
+                    keyboardType="decimal-pad"
+                    value={weightKg}
+                    onChangeText={setWeightKg}
+                  />
+                </View>
+
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                  {BODY_TYPES.map((bt) => {
+                    const active = bodyType === bt;
+                    return (
+                      <TouchableOpacity
+                        key={bt}
+                        style={[styles.chip, active && styles.chipActive]}
+                        onPress={() => setBodyType(active ? '' : bt)}
+                      >
+                        <Text style={[styles.chipText, active && styles.chipTextActive]}>{bt}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                  {GOALS.map((g) => {
+                    const active = goal === g;
+                    return (
+                      <TouchableOpacity
+                        key={g}
+                        style={[styles.chip, active && styles.chipActive]}
+                        onPress={() => setGoal(g)}
+                      >
+                        <Text style={[styles.chipText, active && styles.chipTextActive]}>{g}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+
+                {isDiet && (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                    {DIET_PREFS.map((dp) => {
+                      const active = dietPreference === dp;
+                      return (
+                        <TouchableOpacity
+                          key={dp}
+                          style={[styles.chip, active && styles.chipActive]}
+                          onPress={() => setDietPreference(dp)}
+                        >
+                          <Text style={[styles.chipText, active && styles.chipTextActive]}>{dp}</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                )}
+
+                <TextInput
+                  style={styles.notesInput}
+                  placeholder={isDiet ? 'Allergies / budget / meal timing (optional)' : 'Injuries / equipment / days per week (optional)'}
+                  placeholderTextColor={colors.textMuted}
+                  value={notes}
+                  onChangeText={setNotes}
+                />
+              </View>
+            )}
+
+            {/* Chat Messages Area */}
+            <ScrollView
+              ref={scrollRef}
+              style={styles.chatScroll}
+              contentContainerStyle={styles.chatContent}
+              keyboardShouldPersistTaps="handled"
+            >
+              {messages.length === 0 ? (
+                <View style={styles.emptyState}>
+                  <Text style={styles.emptyTitle}>
+                    Ask for {isDiet ? 'diet ideas & macros' : 'exercise routines & swaps'}
+                  </Text>
+                  <Text style={styles.emptySub}>
+                    Tap a quick starter below or type your client details.
+                  </Text>
+                  <View style={styles.starterWrap}>
+                    {(QUICK_PROMPTS[mode] || QUICK_PROMPTS.workout).map((q) => (
+                      <TouchableOpacity
+                        key={q}
+                        style={styles.starterChip}
+                        onPress={() => handleSend(q)}
+                      >
+                        <Text style={styles.starterText}>{q}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+              ) : (
+                messages.map((m, idx) => (
+                  <View
+                    key={idx}
+                    style={[
+                      styles.bubble,
+                      m.role === 'user' ? styles.bubbleUser : styles.bubbleAssistant,
+                    ]}
+                  >
+                    <Text
+                      selectable
+                      style={[
+                        styles.bubbleText,
+                        m.role === 'user' ? styles.bubbleTextUser : styles.bubbleTextAssistant,
+                      ]}
+                    >
+                      {m.content}
+                    </Text>
+                  </View>
+                ))
+              )}
+
+              {sending && (
+                <View style={[styles.bubble, styles.bubbleAssistant, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
+                  <ActivityIndicator size="small" color={colors.accent} />
+                  <Text style={styles.thinkingText}>Drafting reference...</Text>
+                </View>
+              )}
+            </ScrollView>
+
+            {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+
+            {/* Input Bar */}
+            <View style={styles.inputRow}>
+              <TextInput
+                style={styles.input}
+                placeholder={isDiet ? 'Ask about meals, macros, swaps...' : 'Ask about exercises, sets, splits...'}
+                placeholderTextColor={colors.textMuted}
+                value={input}
+                onChangeText={setInput}
+                returnKeyType="send"
+                onSubmitEditing={() => handleSend()}
+              />
+              <TouchableOpacity
+                style={[styles.sendBtn, (sending || !input.trim()) && { opacity: 0.55 }]}
+                onPress={() => handleSend()}
+                disabled={sending || !input.trim()}
+              >
+                {sending ? (
+                  <ActivityIndicator size="small" color={colors.onPrimary} />
+                ) : (
+                  <Ionicons name="arrow-up" size={18} color={colors.onPrimary} />
+                )}
+              </TouchableOpacity>
+            </View>
+          </KeyboardAvoidingView>
         </View>
-      )}
-    </View>
+      </Modal>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  fab: {
+    position: 'absolute',
+    right: 16,
+    zIndex: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.accent,
+    paddingHorizontal: 15,
+    paddingVertical: 11,
+    borderRadius: 24,
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+  },
+  fabText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.onPrimary,
+  },
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.62)',
+    justifyContent: 'flex-end',
+  },
+  backdropTouch: {
+    flex: 1,
+  },
+  pipSheet: {
     backgroundColor: colors.surface,
-    borderRadius: 16,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
     borderWidth: 1,
     borderColor: colors.border,
-    borderLeftWidth: 3,
-    borderLeftColor: colors.accent,
-    marginBottom: 16,
-    overflow: 'hidden',
+    borderBottomWidth: 0,
+    maxHeight: '78%',
+    minHeight: '52%',
+    paddingHorizontal: 14,
+    paddingTop: 8,
   },
-  headerRow: {
+  handle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.borderLight || colors.border,
+    alignSelf: 'center',
+    marginBottom: 10,
+  },
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 14,
+    marginBottom: 10,
     gap: 10,
   },
   headerLeft: {
@@ -308,17 +446,16 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  iconBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+  iconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: colors.accent + '1A',
     justifyContent: 'center',
     alignItems: 'center',
-    flexShrink: 0,
   },
   title: {
-    fontSize: 14.5,
+    fontSize: 15.5,
     fontWeight: '700',
     color: colors.heading,
   },
@@ -327,150 +464,200 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     marginTop: 1,
   },
-  body: {
-    paddingHorizontal: 14,
-    paddingBottom: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    paddingTop: 12,
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  smallIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.background,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  detailsToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.background,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 8,
+  },
+  detailsToggleText: {
+    flex: 1,
+    fontSize: 12,
+    color: colors.heading,
+    fontWeight: '500',
+  },
+  metricsPanel: {
+    backgroundColor: colors.background,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    padding: 10,
+    marginBottom: 8,
+    gap: 8,
   },
   metricsRow: {
     flexDirection: 'row',
     gap: 8,
-    marginBottom: 10,
   },
   metricInput: {
     flex: 1,
-    height: 40,
-    backgroundColor: colors.background,
+    height: 36,
+    backgroundColor: colors.surface,
     borderRadius: 8,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     paddingHorizontal: 10,
     color: colors.heading,
     fontSize: 12.5,
   },
-  chipLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: colors.textSecondary,
-    letterSpacing: 0.6,
-    marginBottom: 6,
-    marginTop: 2,
-  },
   chipRow: {
-    gap: 8,
-    paddingBottom: 10,
+    gap: 6,
   },
   chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.background,
+    backgroundColor: colors.surface,
   },
   chipActive: {
     borderColor: colors.accent,
-    backgroundColor: colors.accent + '1A',
+    backgroundColor: colors.accent + '22',
   },
   chipText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
-    color: colors.textSecondary,
+    color: colors.heading,
   },
   chipTextActive: {
     color: colors.accent,
   },
   notesInput: {
-    height: 40,
-    backgroundColor: colors.background,
+    height: 36,
+    backgroundColor: colors.surface,
     borderRadius: 8,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     paddingHorizontal: 10,
     color: colors.heading,
-    fontSize: 12.5,
-    marginBottom: 10,
+    fontSize: 12,
   },
-  threadBox: {
-    backgroundColor: colors.background,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 10,
-    marginBottom: 10,
+  chatScroll: {
+    flex: 1,
+  },
+  chatContent: {
+    paddingVertical: 8,
     gap: 8,
   },
-  threadHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  emptyState: {
+    paddingVertical: 20,
     alignItems: 'center',
   },
-  threadLabel: {
-    fontSize: 10,
+  emptyTitle: {
+    fontSize: 14.5,
     fontWeight: '700',
+    color: colors.heading,
+    textAlign: 'center',
+  },
+  emptySub: {
+    fontSize: 12,
     color: colors.textSecondary,
-    letterSpacing: 0.6,
+    textAlign: 'center',
+    marginTop: 4,
+    marginBottom: 14,
   },
-  clearText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: colors.accent,
+  starterWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
   },
-  bubble: {
-    padding: 10,
-    borderRadius: 10,
-  },
-  bubbleUser: {
-    backgroundColor: colors.accent + '22',
-    alignSelf: 'flex-end',
-    maxWidth: '90%',
-  },
-  bubbleAssistant: {
-    backgroundColor: colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
+  starterChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: colors.background,
+    borderWidth: 1,
     borderColor: colors.border,
   },
+  starterText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.heading,
+  },
+  bubble: {
+    padding: 11,
+    borderRadius: 12,
+    maxWidth: '90%',
+  },
+  bubbleUser: {
+    backgroundColor: colors.accent,
+    alignSelf: 'flex-end',
+  },
+  bubbleAssistant: {
+    backgroundColor: colors.background,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    alignSelf: 'flex-start',
+  },
   bubbleText: {
-    fontSize: 12.5,
-    lineHeight: 18,
+    fontSize: 13,
+    lineHeight: 19,
   },
   bubbleTextUser: {
-    color: colors.heading,
-    fontWeight: '500',
+    color: colors.onPrimary,
+    fontWeight: '600',
   },
   bubbleTextAssistant: {
-    color: colors.textPrimary || colors.heading,
+    color: colors.heading,
+  },
+  thinkingText: {
+    fontSize: 12.5,
+    color: colors.textSecondary,
   },
   errorText: {
     fontSize: 12,
     color: '#FF6B6B',
-    marginBottom: 8,
+    marginBottom: 6,
+    paddingHorizontal: 2,
   },
-  promptRow: {
+  inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
   },
-  promptInput: {
+  input: {
     flex: 1,
-    height: 42,
+    height: 44,
     backgroundColor: colors.background,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     color: colors.heading,
-    fontSize: 13,
+    fontSize: 13.5,
   },
   sendBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
+    width: 44,
+    height: 44,
+    borderRadius: 12,
     backgroundColor: colors.accent,
     justifyContent: 'center',
     alignItems: 'center',
-    flexShrink: 0,
   },
 });

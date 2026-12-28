@@ -101,7 +101,7 @@ const useFoodAnalysis = (onSuccess) => {
         name: asset.fileName || `meal_${Date.now()}.jpg`,
       });
 
-      const response = await client.post('/nutrition/analyze', formData, {
+      const response = await client.post('/nutrition/analyze-image', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
 

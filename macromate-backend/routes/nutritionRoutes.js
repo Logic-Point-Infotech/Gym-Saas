@@ -17,5 +17,6 @@ router.get('/log/today', protect, getTodayLog);
 router.post('/meal', protect, logMeal);
 router.get('/history', protect, getNutritionHistory);
 router.post('/analyze-image', protect, upload.single('image'), analyzeMealImage);
+router.post('/analyze', protect, upload.single('image'), analyzeMealImage);
 
 module.exports = router;

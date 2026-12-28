@@ -402,6 +402,7 @@ const TrainerConnectionScreen = () => {
   };
 
   return (
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
       contentContainerStyle={{ paddingTop: insets.top + 64, paddingBottom: 120 }}
@@ -486,6 +487,10 @@ const TrainerConnectionScreen = () => {
           <View style={{ padding: 16 }}>
             {activeSection === 'Chat' && (
               <View style={{ width: '100%' }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 8, alignSelf: 'flex-end' }}>
+                  <Ionicons name="lock-closed" size={12} color="#4CAF50" />
+                  <Text style={{ fontSize: 11, color: '#4CAF50', fontWeight: '600' }}>AES-256 Encrypted</Text>
+                </View>
                 <View style={styles.chatBox}>
                   {messages.length === 0 ? (
                     <Text style={styles.emptyMsg}>No messages exchanged yet with {selectedClient?.name}. Send a message below!</Text>
@@ -550,9 +555,6 @@ const TrainerConnectionScreen = () => {
                     <Text style={[styles.cardSub, { marginBottom: 0 }]}>No custom workout assigned to {selectedClient?.name} yet.</Text>
                   )}
                 </View>
-
-                {/* Reference Workout Assistant Chatbot */}
-                <CoachReferenceChat mode="workout" selectedClient={selectedClient} />
 
                 {/* Custom Workout Builder */}
                 <View style={styles.card}>
@@ -698,9 +700,6 @@ const TrainerConnectionScreen = () => {
                   )}
                 </View>
 
-                {/* Reference Diet Assistant Chatbot */}
-                <CoachReferenceChat mode="diet" selectedClient={selectedClient} />
-
                 {/* Custom Diet Builder */}
                 <View style={styles.card}>
                   <Text style={styles.cardTitle}>Build & Publish Custom Diet Plan</Text>
@@ -815,6 +814,13 @@ const TrainerConnectionScreen = () => {
         </View>
       )}
     </ScrollView>
+    {(activeSection === 'Workouts' || activeSection === 'Diet') && isRecruited && selectedClient && (
+      <CoachReferenceChat
+        mode={activeSection === 'Diet' ? 'diet' : 'workout'}
+        selectedClient={selectedClient}
+      />
+    )}
+    </View>
   );
 };
 
