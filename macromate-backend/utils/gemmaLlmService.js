@@ -84,18 +84,17 @@ async function resolveGemmaModel(apiKey, preferVision = false) {
     if (gemmaModels.length > 0) {
       discoveredGemma = gemmaModels;
       const visionOrder = ['gemma-3-27b-it', 'gemma-3-12b-it', 'gemma-3-4b-it'];
-      const order = preferVision ? visionOrder : DEFAULT_MODEL_CANDIDATES;
-      for (const candidate of order) {
-        if (gemmaModels.includes(candidate)) {
-          cachedResolution = { version, model: candidate, preferVision };
-          cachedResolutionAt = now;
-          return cachedResolution;
-        }
-      }
-      // Otherwise pick any discovered gemma-3 model first, then any gemma model
-      const anyGemma3 = gemmaModels.find((n) => n.startsWith('gemma-3'));
-      const chosen = anyGemma3 || gemmaModels[0];
-      cachedResolution = { version, model: chosen, preferVision };
+      const preferredOrder = preferVision ? visionOrder : DEFAULT_MODEL_CANDIDATES;
+      const ordered = [
+        ...preferredOrder.filter((c) => gemmaModels.includes(c)),
+        ...gemmaModels.filter((n) => !preferredOrder.includes(n) && n.startsWith('gemma-3')),
+        ...gemmaModels.filter((n) => !preferredOrder.includes(n) && !n.startsWith('gemma-3')),
+      ];
+      const chosen = envModel && gemmaModels.includes(envModel)
+        ? [envModel, ...ordered.filter((n) => n !== envModel)]
+        : ordered;
+
+      cachedResolution = { version, model: chosen[0], models: chosen, preferVision };
       cachedResolutionAt = now;
       return cachedResolution;
     }
@@ -130,10 +129,9 @@ async function callGenerateContent({ contents, temperature, maxTokens, timeoutMs
   }
 
   const primary = await resolveGemmaModel(apiKey, preferVision);
-  const visionOrder = ['gemma-3-27b-it', 'gemma-3-12b-it', 'gemma-3-4b-it'];
-  const textOrder = DEFAULT_MODEL_CANDIDATES;
-  const fallbackPool = (preferVision ? visionOrder : textOrder).filter((m) => m !== primary.model);
-  const candidates = [primary.model, ...fallbackPool];
+  const candidates = Array.isArray(primary.models) && primary.models.length > 0
+    ? primary.models
+    : [primary.model];
 
   let lastErr = null;
   for (const modelName of candidates) {

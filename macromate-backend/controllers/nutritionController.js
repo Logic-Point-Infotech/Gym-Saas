@@ -157,10 +157,46 @@ const getNutritionHistory = async (req, res, next) => {
 };
 
 // Helper to normalize MEAL_AI_URL to the FastAPI /predict endpoint
+function extractJsonObject(rawText) {
+  if (!rawText || typeof rawText !== 'string') return null;
+  let cleaned = rawText
+    .replace(/```json\s*/gi, '')
+    .replace(/```\s*/g, '')
+    .trim();
+
+  const start = cleaned.indexOf('{');
+  if (start === -1) return null;
+
+  let depth = 0;
+  let end = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    if (escaped) { escaped = false; continue; }
+    if (ch === '\\') { escaped = true; continue; }
+    if (ch === '"') { inString = !inString; continue; }
+    if (inString) continue;
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) { end = i; break; }
+    }
+  }
+
+  const candidate = end !== -1 ? cleaned.slice(start, end + 1) : cleaned.slice(start);
+  const withoutTrailingCommas = candidate.replace(/,\s*([}\]])/g, '$1');
+
+  try {
+    return JSON.parse(withoutTrailingCommas);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Analyzes meal photo via Cloud Gemma 3 Vision (Google AI Studio).
- * No mock/filename/hardcoded fallbacks: any configuration, connectivity, or detection error
- * is returned directly to the client screen.
+ * No mock/filename/hardcoded fallbacks: if no food is visible, returns "No food detected".
  */
 const analyzeMealImage = async (req, res, next) => {
   if (!req.file) {
@@ -188,52 +224,32 @@ const analyzeMealImage = async (req, res, next) => {
     const fileBuffer = fs.readFileSync(req.file.path);
     const mimeType = req.file.mimetype || 'image/jpeg';
 
-    const prompt = `Identify every visible food item in this meal photo (especially Indian and international dishes, breads, curries, sides, chutneys, drinks).
-Estimate realistic serving weights and nutrition macros based on the visible portions.
+    const prompt = `Look carefully at this image. Identify every visible edible food or drink item (Indian and global dishes, breads, curries, snacks, chutneys, beverages).
+If there is NO food clearly visible in the image, respond with exactly: {"items": [], "summary": "No food detected"}
 
-Return ONLY valid JSON with NO markdown fences and NO extra text using this exact schema:
-{
-  "items": [
-    {
-      "name": "Dish Name",
-      "portion": "e.g. 2 medium pieces (~120g)",
-      "calories": 280,
-      "protein_g": 6,
-      "carbs_g": 34,
-      "fat_g": 13,
-      "fiber_g": 3,
-      "confidence": 0.92
-    }
-  ],
-  "summary": "Brief 1-2 sentence practical note about this meal's macros and recovery value."
-}
+Otherwise estimate realistic portion weights and nutrition macros based strictly on what you actually see in the photo. Respond with ONLY a single JSON object (no markdown, no code fences, no extra commentary) matching this structure (replace placeholders with real values):
+{"items":[{"name":"<actual dish name>","portion":"<estimated portion and grams>","calories":<number>,"protein_g":<number>,"carbs_g":<number>,"fat_g":<number>,"fiber_g":<number>,"confidence":<0.0 to 1.0>}],"summary":"<1 concise sentence about this meal>"}`;
 
-If no food is clearly visible in the photo, return: {"items": [], "summary": "No food clearly visible."}`;
-
-    const systemPrompt = 'You are an accurate nutrition and food vision analyst for VyayamAI. Be conservative with portion estimates, distinguish similar Indian foods carefully (e.g. samosa vs dosa, pav bhaji vs dal), and return strictly valid JSON.';
+    const systemPrompt = 'You are an accurate food vision analyst. Identify foods conservatively (e.g. samosa vs dosa, pav bhaji vs dal). If no food is present, return an empty items array. Output valid JSON only.';
 
     const rawOutput = await generateGemmaVision({
       imageBuffer: fileBuffer,
       mimeType,
       prompt,
       systemPrompt,
-      maxTokens: 900,
-      temperature: 0.15,
+      maxTokens: 1400,
+      temperature: 0.1,
     });
 
-    const jsonMatch = String(rawOutput || '').match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      return res.status(502).json({
-        success: false,
-        error_code: 'MEAL_AI_INVALID_RESPONSE',
-        message: 'Vision model returned an unexpected response format. Please try again.'
-      });
-    }
-
-    let parsed = null;
-    try {
-      parsed = JSON.parse(jsonMatch[0]);
-    } catch {
+    const parsed = extractJsonObject(rawOutput);
+    if (!parsed) {
+      if (/no\s+food/i.test(String(rawOutput || ''))) {
+        return res.status(422).json({
+          success: false,
+          error_code: 'NO_FOOD_DETECTED',
+          message: 'No food detected'
+        });
+      }
       return res.status(502).json({
         success: false,
         error_code: 'MEAL_AI_PARSE_ERROR',
@@ -241,12 +257,14 @@ If no food is clearly visible in the photo, return: {"items": [], "summary": "No
       });
     }
 
-    const items = Array.isArray(parsed?.items) ? parsed.items.filter(it => it && it.name) : [];
+    const items = Array.isArray(parsed?.items)
+      ? parsed.items.filter(it => it && typeof it.name === 'string' && it.name.trim() && !/^</.test(it.name.trim()))
+      : [];
     if (items.length === 0) {
       return res.status(422).json({
         success: false,
         error_code: 'NO_FOOD_DETECTED',
-        message: 'No food items were detected in this photo. Try taking a clearer photo with better lighting.'
+        message: 'No food detected'
       });
     }
 
@@ -337,9 +355,9 @@ const estimateMealText = async (req, res) => {
   const qtyUnit = (qtyMatch && qtyMatch[2]) ? qtyMatch[2] : '';
 
   try {
-    // Tier 1: Shared food_table lookup (fast, deterministic, works even when LLM is busy)
+    // Tier 1: Shared food_table lookup (exact schema: calories_kcal, protein_g, carbs_g, fat_g per serving unit)
     const [foodRows] = await db.query(
-      `SELECT food_key, display_name, default_serving_g, calories_per_100g, protein_per_100g, carbs_per_100g, fat_per_100g
+      `SELECT food_key, display_name, default_serving_unit, calories_kcal, protein_g, carbs_g, fat_g, fiber_g, source
        FROM food_table
        WHERE LOWER(display_name) LIKE ? OR LOWER(food_key) LIKE ?
        LIMIT 1`,
@@ -348,29 +366,24 @@ const estimateMealText = async (req, res) => {
 
     if (foodRows && foodRows.length > 0) {
       const f = foodRows[0];
-      let grams = (parseFloat(f.default_serving_g) || 100) * qtyNum;
+      let scale = qtyNum;
 
-      if (qtyUnit === 'g' || qtyUnit === 'gm' || qtyUnit === 'gms' || qtyUnit === 'gram' || qtyUnit === 'grams') {
-        grams = qtyNum;
-      } else if (qtyUnit === 'kg') {
-        grams = qtyNum * 1000;
-      } else if (qtyUnit === 'ml') {
-        grams = qtyNum;
-      } else if (qtyUnit) {
+      if (qtyUnit === 'g' || qtyUnit === 'gm' || qtyUnit === 'gms' || qtyUnit === 'gram' || qtyUnit === 'grams' || qtyUnit === 'ml') {
+        const defaultUnitKey = String(f.default_serving_unit || 'serving').toLowerCase();
         const [unitRows] = await db.query(
-          `SELECT grams_equivalent FROM unit_table WHERE LOWER(unit_name) = ? OR LOWER(unit_name) LIKE ? LIMIT 1`,
-          [qtyUnit, `${qtyUnit}%`]
+          `SELECT grams_per_unit FROM unit_table WHERE LOWER(unit_key) = ? LIMIT 1`,
+          [defaultUnitKey]
         ).catch(() => [[]]);
-        if (unitRows && unitRows[0]?.grams_equivalent) {
-          grams = parseFloat(unitRows[0].grams_equivalent) * qtyNum;
-        }
+        const baseGrams = unitRows && unitRows[0]?.grams_per_unit ? parseFloat(unitRows[0].grams_per_unit) : 100;
+        scale = baseGrams > 0 ? qtyNum / baseGrams : qtyNum / 100;
+      } else if (qtyUnit === 'kg') {
+        scale = (qtyNum * 1000) / 100;
       }
 
-      const scale = grams / 100;
-      const calories = Math.round((parseFloat(f.calories_per_100g) || 0) * scale);
-      const protein = Math.round((parseFloat(f.protein_per_100g) || 0) * scale);
-      const carbs = Math.round((parseFloat(f.carbs_per_100g) || 0) * scale);
-      const fats = Math.round((parseFloat(f.fat_per_100g) || 0) * scale);
+      const calories = Math.round((parseFloat(f.calories_kcal) || 0) * scale);
+      const protein = Math.round((parseFloat(f.protein_g) || 0) * scale);
+      const carbs = Math.round((parseFloat(f.carbs_g) || 0) * scale);
+      const fats = Math.round((parseFloat(f.fat_g) || 0) * scale);
 
       return res.json({
         success: true,
@@ -382,40 +395,46 @@ const estimateMealText = async (req, res) => {
         fats,
         confidence: 0.95,
         inference_time_ms: Date.now() - startedAt,
-        model_version: 'VyayamAI Food Table',
-        llm_summary: `Calculated from food table using ${Math.round(grams)}g estimated weight.`,
+        model_version: f.source || 'VyayamAI Food Table',
+        llm_summary: `Matched in verified food table for ${quantity}.`,
       });
     }
 
-    // Tier 2: Gemma 3 estimation for any unlisted dish/quantity
-    const prompt = `Estimate realistic nutrition facts for: "${quantity} of ${foodName}".
-Return ONLY valid JSON with NO markdown fences and NO extra text:
-{
-  "display_name": "Clean Food Name",
-  "calories": 250,
-  "protein_g": 8,
-  "carbs_g": 30,
-  "fat_g": 10,
-  "summary": "Brief 1-sentence note."
-}`;
+    // Tier 2: Gemma 3 estimation for unlisted dishes (no fake numeric examples in prompt!)
+    const prompt = `Calculate accurate nutrition facts for: "${quantity} of ${foodName}".
+If this is NOT an edible food or drink item, return: {"is_food":false}
+Otherwise respond with ONLY a single JSON object (no markdown, no code fences, no extra commentary), replacing placeholders with real calculated numbers for "${quantity} of ${foodName}":
+{"is_food":true,"display_name":"<exact name of the food>","calories":<integer>,"protein_g":<number>,"carbs_g":<number>,"fat_g":<number>,"summary":"<1 short sentence>"}`;
 
     const rawOutput = await generateGemmaText(
       prompt,
-      'You are an accurate nutrition estimator for Indian and global foods. Return strictly valid JSON only.',
-      300,
+      'You are an accurate nutrition calculator for Indian and global foods. Always compute real macros proportional to the requested quantity. Never copy placeholder text. Output valid JSON only.',
+      350,
       { strict: true, temperature: 0.1 }
     );
 
-    const jsonMatch = String(rawOutput || '').match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
+    const parsed = extractJsonObject(rawOutput);
+    if (!parsed) {
       return res.status(502).json({
         success: false,
-        message: 'Could not estimate calories for this item. Please try a simpler name.',
+        message: 'Could not calculate nutrition for this item. Please try again.',
       });
     }
 
-    const parsed = JSON.parse(jsonMatch[0]);
-    const label = `${String(parsed.display_name || foodName).trim()} (${quantity})`;
+    if (parsed.is_food === false) {
+      return res.status(422).json({
+        success: false,
+        error_code: 'NO_FOOD_DETECTED',
+        message: 'No food detected',
+      });
+    }
+
+    const rawDisplay = String(parsed.display_name || '').trim();
+    const isPlaceholder = !rawDisplay || /^</.test(rawDisplay) || /clean food name/i.test(rawDisplay);
+    const cleanName = isPlaceholder
+      ? foodName.replace(/\b\w/g, (c) => c.toUpperCase())
+      : rawDisplay;
+    const label = `${cleanName} (${quantity})`;
 
     return res.json({
       success: true,
@@ -428,7 +447,7 @@ Return ONLY valid JSON with NO markdown fences and NO extra text:
       confidence: 0.85,
       inference_time_ms: Date.now() - startedAt,
       model_version: GEMMA_MODEL_ID,
-      llm_summary: typeof parsed.summary === 'string' ? parsed.summary.trim() : null,
+      llm_summary: typeof parsed.summary === 'string' && !/^</.test(parsed.summary.trim()) ? parsed.summary.trim() : null,
     });
   } catch (err) {
     console.error(`[estimateMealText Error] ${err.message}`);
