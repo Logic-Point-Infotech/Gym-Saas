@@ -864,19 +864,38 @@ Keep JSON very compact (max 3 exercises/day, NO instructions field, NO extra tex
     const reply = await generateGemmaChat({
       messages,
       systemPrompt,
-      maxTokens: 320,
+      maxTokens: 700,
       temperature: 0.2,
       timeoutMs: 55000,
     });
 
-    // Try extracting structured JSON matching our builder schema
+    // Try extracting structured JSON matching our builder schema (with truncation repair)
     let structuredPlan = null;
     try {
       const cleaned = String(reply || '').replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
       const s = cleaned.indexOf('{');
-      const e = cleaned.lastIndexOf('}');
-      if (s !== -1 && e > s) {
-        const parsed = JSON.parse(cleaned.slice(s, e + 1).replace(/,\s*([}\]])/g, '$1'));
+      if (s !== -1) {
+        let jsonStr = cleaned.slice(s);
+        const e = jsonStr.lastIndexOf('}');
+        let parsed = null;
+        if (e > 0) {
+          try {
+            parsed = JSON.parse(jsonStr.slice(0, e + 1).replace(/,\s*([}\]])/g, '$1'));
+          } catch {}
+        }
+        // Repair slightly truncated JSON by dropping trailing incomplete item and closing open braces/brackets
+        if (!parsed) {
+          let repaired = jsonStr.replace(/,\s*"[^"]*"\s*:\s*[^,}\]]*$/, '');
+          repaired = repaired.replace(/,\s*\{[^}]*$/, '');
+          repaired = repaired.replace(/,\s*$/, '');
+          const openBrackets = (repaired.match(/\[/g) || []).length - (repaired.match(/\]/g) || []).length;
+          const openBraces = (repaired.match(/\{/g) || []).length - (repaired.match(/\}/g) || []).length;
+          repaired += ']'.repeat(Math.max(0, openBrackets)) + '}'.repeat(Math.max(0, openBraces));
+          repaired = repaired.replace(/,\s*([}\]])/g, '$1');
+          try {
+            parsed = JSON.parse(repaired);
+          } catch {}
+        }
         if (mode === 'workout' && Array.isArray(parsed?.days) && parsed.days.length > 0) {
           structuredPlan = {
             type: 'workout',
