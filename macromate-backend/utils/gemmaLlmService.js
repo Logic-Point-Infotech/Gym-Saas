@@ -19,17 +19,86 @@ let cachedResolution = null;
 let cachedResolutionAt = 0;
 const RESOLUTION_TTL_MS = 10 * 60 * 1000;
 
+function getGemmaBaseUrl() {
+  return (process.env.GEMMA_BASE_URL || '').trim().replace(/\/+$/, '');
+}
+
 function getGemmaApiKey() {
   return (
+    process.env.GEMMA_API_KEY ||
     process.env.GEMINI_API_KEY ||
     process.env.GOOGLE_API_KEY ||
-    process.env.GEMMA_API_KEY ||
     ''
   ).trim();
 }
 
 function isGemmaConfigured() {
-  return getGemmaApiKey().length > 0;
+  return getGemmaBaseUrl().length > 0 || getGemmaApiKey().length > 0;
+}
+
+/**
+ * Calls an OpenAI-compatible Gemma server (Ollama / Modal / RunPod / vLLM) when GEMMA_BASE_URL is set.
+ */
+async function callOpenAiCompatible({ messages, temperature, maxTokens, timeoutMs = 45000 }) {
+  const baseUrl = getGemmaBaseUrl();
+  const model = (process.env.GEMMA_MODEL_ID || 'gemma3:4b').trim();
+  const endpoint = /\/chat\/completions$/i.test(baseUrl)
+    ? baseUrl
+    : (/\/v1$/i.test(baseUrl) ? `${baseUrl}/chat/completions` : `${baseUrl}/v1/chat/completions`);
+
+  const headers = { 'Content-Type': 'application/json' };
+  const apiKey = getGemmaApiKey();
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature,
+        max_tokens: maxTokens,
+        stream: false,
+      }),
+      signal: controller.signal,
+    });
+
+    const rawText = await response.text();
+    let data = null;
+    try { data = rawText ? JSON.parse(rawText) : null; } catch { data = null; }
+
+    if (!response.ok) {
+      const msg = data?.error?.message || rawText || `Gemma server returned HTTP ${response.status}`;
+      const err = new Error(msg);
+      err.code = 'GEMMA_SERVER_ERROR';
+      err.status = response.status;
+      throw err;
+    }
+
+    const content = String(data?.choices?.[0]?.message?.content || '').trim();
+    if (!content) {
+      const err = new Error('Gemma server returned an empty response.');
+      err.code = 'GEMMA_EMPTY_RESPONSE';
+      err.status = 502;
+      throw err;
+    }
+
+    return { content, model };
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      const tErr = new Error('Gemma server timed out. Please try again.');
+      tErr.code = 'GEMMA_TIMEOUT';
+      tErr.status = 504;
+      throw tErr;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function buildUrl(version, modelName, apiKey) {
@@ -236,6 +305,19 @@ async function generateGemmaText(
   const combinedPrompt = systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt;
 
   try {
+    if (getGemmaBaseUrl()) {
+      const oaiMessages = [];
+      if (systemPrompt) oaiMessages.push({ role: 'system', content: systemPrompt });
+      oaiMessages.push({ role: 'user', content: prompt });
+      const { content } = await callOpenAiCompatible({
+        messages: oaiMessages,
+        temperature,
+        maxTokens,
+        timeoutMs,
+      });
+      return content;
+    }
+
     const { content } = await callGenerateContent({
       contents: [{ role: 'user', parts: [{ text: combinedPrompt }] }],
       temperature,
@@ -265,6 +347,28 @@ async function generateGemmaVision({
     err.code = 'INVALID_IMAGE';
     err.status = 400;
     throw err;
+  }
+
+  if (getGemmaBaseUrl()) {
+    const oaiMessages = [];
+    if (systemPrompt) oaiMessages.push({ role: 'system', content: systemPrompt });
+    oaiMessages.push({
+      role: 'user',
+      content: [
+        { type: 'text', text: prompt },
+        {
+          type: 'image_url',
+          image_url: { url: `data:${mimeType};base64,${imageBuffer.toString('base64')}` },
+        },
+      ],
+    });
+    const { content } = await callOpenAiCompatible({
+      messages: oaiMessages,
+      temperature,
+      maxTokens,
+      timeoutMs,
+    });
+    return content;
   }
 
   const combinedPrompt = systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt;
@@ -299,6 +403,33 @@ async function generateGemmaChat({
   temperature = 0.4,
   timeoutMs = 30000,
 }) {
+  if (getGemmaBaseUrl()) {
+    const oaiMessages = [];
+    if (systemPrompt) oaiMessages.push({ role: 'system', content: systemPrompt });
+    (Array.isArray(messages) ? messages : [])
+      .filter((m) => m && typeof m.content === 'string' && m.content.trim().length > 0)
+      .slice(-10)
+      .forEach((m) => {
+        oaiMessages.push({
+          role: m.role === 'assistant' || m.role === 'model' ? 'assistant' : 'user',
+          content: m.content.trim(),
+        });
+      });
+    if (oaiMessages.length === 0) {
+      const err = new Error('At least one message is required.');
+      err.code = 'EMPTY_MESSAGES';
+      err.status = 400;
+      throw err;
+    }
+    const { content } = await callOpenAiCompatible({
+      messages: oaiMessages,
+      temperature,
+      maxTokens,
+      timeoutMs,
+    });
+    return content;
+  }
+
   const sanitized = (Array.isArray(messages) ? messages : [])
     .filter((m) => m && typeof m.content === 'string' && m.content.trim().length > 0)
     .slice(-10)
