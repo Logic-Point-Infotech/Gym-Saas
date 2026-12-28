@@ -143,6 +143,38 @@ Provide a clear 4-section wellness summary:
     1500
   );
 
+  // Standardized, neutral, non-diagnostic Health Report AI response schema
+  const structuredMarkers = Object.entries(parsedBiomarkers).map(([k, v]) => {
+    const rawStatus = String(v?.status || '').toLowerCase();
+    let flag = 'in_range';
+    if (/low|below/.test(rawStatus)) flag = 'below_range';
+    else if (/high|above|elevat/.test(rawStatus)) flag = 'above_range';
+    else if (/border/.test(rawStatus)) flag = 'borderline';
+    return {
+      name: k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+      value: v?.value ?? null,
+      unit: v?.unit || '',
+      reference_range: v?.reference_range || v?.range || 'Not printed',
+      flag,
+      confidence: Number.isFinite(Number(v?.confidence)) ? Number(v.confidence) : null,
+      needs_confirmation: Number.isFinite(Number(v?.confidence)) ? Number(v.confidence) < 0.85 : false,
+    };
+  });
+
+  const structuredReport = {
+    report_meta: {
+      report_date: new Date().toISOString().split('T')[0],
+      status: structuredMarkers.some((m) => m.needs_confirmation) ? 'needs_confirmation' : 'confirmed',
+    },
+    summary: llmSummary,
+    markers: structuredMarkers,
+    lifestyle_notes: [
+      'Maintain regular sleep (7–8 hours) and hydration alongside your training plan.',
+      'Share this report directly with a qualified physician before changing diet or supplements.',
+    ],
+    disclaimer: 'For informational and wellness purposes only — not medical advice, diagnosis, or treatment. Always consult a qualified physician.',
+  };
+
   try {
     // Look up actual user weight & BMI instead of hardcoded defaults
     const [profileRows] = await db.query(
@@ -162,8 +194,9 @@ Provide a clear 4-section wellness summary:
       message: 'Lab report uploaded and summarized successfully.',
       blood_report_url: reportUrl,
       insights: parsedBiomarkers,
+      structured_report: structuredReport,
       llm_summary: llmSummary,
-      disclaimer: 'For informational and wellness purposes only — not medical advice, diagnosis, or treatment. Always consult a qualified physician.'
+      disclaimer: structuredReport.disclaimer
     });
   } catch (error) {
     console.error(`[uploadBloodReport Error] ${error.message}`);

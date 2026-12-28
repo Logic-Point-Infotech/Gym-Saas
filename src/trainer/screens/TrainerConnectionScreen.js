@@ -62,6 +62,8 @@ const TrainerConnectionScreen = () => {
   // Assigned Plan View State
   const [assignedWorkout, setAssignedWorkout] = useState(null);
   const [assignedDiet, setAssignedDiet] = useState(null);
+  const [workoutCompletions, setWorkoutCompletions] = useState([]);
+  const [dietCompletions, setDietCompletions] = useState([]);
   const [loadingPlans, setLoadingPlans] = useState(false);
 
   // Custom Workout Builder State
@@ -123,10 +125,12 @@ const TrainerConnectionScreen = () => {
     }
     setLoadingPlans(true);
     try {
-      const [msgRes, workoutRes, dietRes] = await Promise.all([
+      const [msgRes, workoutRes, dietRes, wCompRes, dCompRes] = await Promise.all([
         client.get(`/messages/${clientId}`).catch(() => null),
         client.get(`/workout/client/${clientId}`).catch(() => null),
         client.get(`/diet/client/${clientId}`).catch(() => null),
+        client.get(`/workout/completions?client_id=${clientId}`).catch(() => null),
+        client.get(`/diet/completions?client_id=${clientId}`).catch(() => null),
       ]);
 
       setMessages(Array.isArray(msgRes?.data?.data) ? msgRes.data.data : []);
@@ -136,6 +140,9 @@ const TrainerConnectionScreen = () => {
 
       const dPlan = dietRes?.data?.data || null;
       setAssignedDiet(dPlan);
+
+      setWorkoutCompletions(Array.isArray(wCompRes?.data?.items) ? wCompRes.data.items : []);
+      setDietCompletions(Array.isArray(dCompRes?.data?.items) ? dCompRes.data.items : []);
     } catch (err) {
       console.warn('[Fetch Client Workspace Warning]', err.message);
     } finally {
@@ -530,7 +537,7 @@ const TrainerConnectionScreen = () => {
                     <Text style={styles.cardTitle}>Currently Assigned Workout</Text>
                     {assignedWorkout?.days?.length > 0 && (
                       <TouchableOpacity onPress={loadAssignedWorkoutIntoEditor}>
-                        <Text style={styles.linkText}>Load to Edit</Text>
+                        <Text style={styles.linkText}>Edit Plan</Text>
                       </TouchableOpacity>
                     )}
                   </View>
@@ -540,16 +547,29 @@ const TrainerConnectionScreen = () => {
                     <View style={{ marginTop: 8 }}>
                       <Text style={styles.planTitle}>{assignedWorkout.title || assignedWorkout.name}</Text>
                       {assignedWorkout.description ? <Text style={styles.planSub}>{assignedWorkout.description}</Text> : null}
-                      {assignedWorkout.days.map((d, dIdx) => (
-                        <View key={d.id || dIdx} style={styles.assignedDayBox}>
-                          <Text style={styles.assignedDayTitle}>{d.day_name} — {d.focus}</Text>
-                          {(d.exercises || []).map((ex, eIdx) => (
-                            <Text key={ex.id || eIdx} style={styles.assignedExText}>
-                              • {ex.name} ({ex.sets} × {ex.reps}){ex.instructions ? ` — ${ex.instructions}` : ''}
-                            </Text>
-                          ))}
-                        </View>
-                      ))}
+                      {assignedWorkout.days.map((d, dIdx) => {
+                        const dayDone = workoutCompletions.some(
+                          (c) => c.is_completed && c.day_label === d.day_name && c.exercise_name === '__DAY_DONE__'
+                        );
+                        return (
+                          <View key={d.id || dIdx} style={[styles.assignedDayBox, dayDone && { borderColor: '#4CAF50' }]}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                              <Text style={styles.assignedDayTitle}>{d.day_name} — {d.focus}</Text>
+                              {dayDone && <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#4CAF50' }}>✓ DAY DONE</Text>}
+                            </View>
+                            {(d.exercises || []).map((ex, eIdx) => {
+                              const exDone = workoutCompletions.some(
+                                (c) => c.is_completed && c.day_label === d.day_name && c.exercise_name === ex.name
+                              );
+                              return (
+                                <Text key={ex.id || eIdx} style={[styles.assignedExText, exDone && { color: '#4CAF50' }]}>
+                                  {exDone ? '✓' : '•'} {ex.name} ({ex.sets} × {ex.reps}){ex.instructions ? ` — ${ex.instructions}` : ''}
+                                </Text>
+                              );
+                            })}
+                          </View>
+                        );
+                      })}
                     </View>
                   ) : (
                     <Text style={[styles.cardSub, { marginBottom: 0 }]}>No custom workout assigned to {selectedClient?.name} yet.</Text>
@@ -672,7 +692,7 @@ const TrainerConnectionScreen = () => {
                     <Text style={styles.cardTitle}>Currently Assigned Diet Plan</Text>
                     {assignedDiet && (
                       <TouchableOpacity onPress={loadAssignedDietIntoEditor}>
-                        <Text style={styles.linkText}>Load to Edit</Text>
+                        <Text style={styles.linkText}>Edit Plan</Text>
                       </TouchableOpacity>
                     )}
                   </View>
@@ -684,16 +704,22 @@ const TrainerConnectionScreen = () => {
                       <Text style={styles.planSub}>
                         {assignedDiet.daily_calories} kcal · P: {assignedDiet.daily_protein}g · C: {assignedDiet.daily_carbs}g · F: {assignedDiet.daily_fat}g
                       </Text>
-                      {(assignedDiet.meals || assignedDiet.meal_schedule || []).map((m, idx) => (
-                        <View key={idx} style={styles.assignedDayBox}>
-                          <Text style={styles.assignedDayTitle}>
-                            {m.meal_type}{m.time_slot ? ` (${m.time_slot})` : ''}{m.target_calories ? ` · ${m.target_calories} kcal` : ''}
-                          </Text>
-                          <Text style={styles.assignedExText}>
-                            {Array.isArray(m.items) ? m.items.join(', ') : String(m.items || '')}
-                          </Text>
-                        </View>
-                      ))}
+                      {(assignedDiet.meals || assignedDiet.meal_schedule || []).map((m, idx) => {
+                        const mealDone = dietCompletions.some((c) => c.is_completed && c.meal_label === m.meal_type);
+                        return (
+                          <View key={idx} style={[styles.assignedDayBox, mealDone && { borderColor: '#4CAF50' }]}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <Text style={styles.assignedDayTitle}>
+                                {m.meal_type}{m.time_slot ? ` (${m.time_slot})` : ''}{m.target_calories ? ` · ${m.target_calories} kcal` : ''}
+                              </Text>
+                              {mealDone && <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#4CAF50' }}>✓ DONE</Text>}
+                            </View>
+                            <Text style={styles.assignedExText}>
+                              {Array.isArray(m.items) ? m.items.join(', ') : String(m.items || '')}
+                            </Text>
+                          </View>
+                        );
+                      })}
                     </View>
                   ) : (
                     <Text style={[styles.cardSub, { marginBottom: 0 }]}>No custom diet plan assigned to {selectedClient?.name} yet.</Text>
@@ -818,6 +844,43 @@ const TrainerConnectionScreen = () => {
       <CoachReferenceChat
         mode={activeSection === 'Diet' ? 'diet' : 'workout'}
         selectedClient={selectedClient}
+        onApplyPlan={(plan) => {
+          if (plan?.type === 'workout' && Array.isArray(plan.days)) {
+            setWorkoutTitle(plan.title || 'Custom Workout Plan');
+            setWorkoutDesc(plan.summary || '');
+            setWorkoutDays(
+              plan.days.map((d, i) => ({
+                id: `day_${Date.now()}_${i}`,
+                day_name: d.day_name || `Day ${i + 1}`,
+                focus: d.focus || '',
+                exercises: (d.exercises || []).map((ex, j) => ({
+                  id: `ex_${Date.now()}_${i}_${j}`,
+                  name: ex.name || '',
+                  sets: String(ex.sets || '3'),
+                  reps: String(ex.reps || '10-12'),
+                  instructions: ex.instructions || '',
+                })),
+              }))
+            );
+            Alert.alert('Loaded to Builder', 'Review the exercises below and tap Publish when ready.');
+          } else if (plan?.type === 'diet' && Array.isArray(plan.meals)) {
+            setDietTitle(plan.title || 'Custom Diet Plan');
+            setDietCalories(String(plan.daily_calories || 2000));
+            setDietProtein(String(plan.daily_protein || 130));
+            setDietCarbs(String(plan.daily_carbs || 200));
+            setDietFat(String(plan.daily_fat || 60));
+            setDietMeals(
+              plan.meals.map((m, i) => ({
+                id: `meal_${Date.now()}_${i}`,
+                meal_type: m.meal_type || `Meal ${i + 1}`,
+                time_slot: m.time_slot || '',
+                target_calories: String(m.target_calories || 400),
+                itemsText: Array.isArray(m.items) ? m.items.join(', ') : String(m.items || ''),
+              }))
+            );
+            Alert.alert('Loaded to Builder', 'Review the meals and macros below and tap Publish when ready.');
+          }
+        }}
       />
     )}
     </View>

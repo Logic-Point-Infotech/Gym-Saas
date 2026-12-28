@@ -7,6 +7,7 @@ import { useTheme } from '../constants/ThemeContext';
 import { getWorkoutPlan, logWorkout, getWorkoutHistory } from '../api/workoutApi';
 import { getCurrentMembership } from '../api/membershipApi';
 import { getProfile } from '../api/profileApi';
+import client from '../api/client';
 import ExerciseItem from '../components/ExerciseItem';
 import MembershipActivationCard from '../components/MembershipActivationCard';
 import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
@@ -98,15 +99,17 @@ const WorkoutScreen = ({ navigation }) => {
   const [saving, setSaving] = useState(false);
   const [expandedDay, setExpandedDay] = useState(0);
   const [activeTab, setActiveTab] = useState('trainer'); // 'trainer' or 'suggested'
-  const [doneExercises, setDoneExercises] = useState({}); // { dayId_exId: true }
+  const [doneExercises, setDoneExercises] = useState({}); // { dayLabel_exName: true }
+  const [doneDays, setDoneDays] = useState({}); // { dayLabel: true }
 
   const fetchData = async () => {
     try {
-      const [planData, historyData, mem, prof] = await Promise.all([
+      const [planData, historyData, mem, prof, compRes] = await Promise.all([
         getWorkoutPlan().catch(() => null),
         getWorkoutHistory().catch(() => []),
         getCurrentMembership().catch(() => null),
-        getProfile().catch(() => null)
+        getProfile().catch(() => null),
+        client.get('/workout/completions').catch(() => null)
       ]);
 
       const planObj = planData?.data || (planData?.id ? planData : null);
@@ -114,6 +117,20 @@ const WorkoutScreen = ({ navigation }) => {
       setHistory(historyData || []);
       setMembership(mem);
       setProfile(prof);
+
+      const exMap = {};
+      const dayMap = {};
+      const items = compRes?.data?.items || [];
+      items.forEach((row) => {
+        if (!row.is_completed) return;
+        if (row.exercise_name === '__DAY_DONE__') {
+          dayMap[row.day_label] = true;
+        } else {
+          exMap[`${row.day_label}__${row.exercise_name}`] = true;
+        }
+      });
+      setDoneExercises(exMap);
+      setDoneDays(dayMap);
 
       if (planObj && Array.isArray(planObj.days) && planObj.days.length > 0) {
         setActiveTab('trainer');
@@ -142,32 +159,55 @@ const WorkoutScreen = ({ navigation }) => {
   const accountState = getClientAccountState(profile, membership, profile);
   const isInactive = accountState === CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE;
 
-  const handleToggle = (dayId, exId) => {
-    const key = `${dayId}_${exId}`;
-    setDoneExercises({ ...doneExercises, [key]: !doneExercises[key] });
+  const handleToggle = async (day, ex) => {
+    const dayLabel = day.day_name || String(day.id);
+    const exName = ex.name || String(ex.id);
+    const key = `${dayLabel}__${exName}`;
+    const nextVal = !doneExercises[key];
+
+    setDoneExercises((prev) => ({ ...prev, [key]: nextVal }));
+    try {
+      await client.post('/workout/completions/toggle', {
+        day_label: dayLabel,
+        exercise_name: exName,
+        is_completed: nextVal,
+      });
+    } catch (err) {
+      setDoneExercises((prev) => ({ ...prev, [key]: !nextVal }));
+      console.warn('[Workout Toggle Error]', err.message);
+    }
   };
 
   const handleComplete = async (day) => {
     if (saving) return;
+    const dayLabel = day.day_name || String(day.id);
     const setLogs = (day.exercises || []).map(ex => ({
       exercise_id: ex.exercise_id || ex.id,
       set_number: 1,
       reps_done: parseInt(ex.reps, 10) || 10,
       weight_kg: 0,
-      is_completed: !!doneExercises[`${day.id}_${ex.id}`]
+      is_completed: !!doneExercises[`${dayLabel}__${ex.name || ex.id}`]
     }));
 
     try {
       setSaving(true);
-      await logWorkout({
-        plan_id: plan?.id || 'suggested_split',
-        day_id: day.id,
-        logged_date: new Date().toISOString().split('T')[0],
-        duration_minutes: 45,
-        notes: `Completed ${day.day_name} - ${day.focus}`,
-        set_logs: setLogs
-      });
-      Alert.alert('Workout Logged', `${day.day_name} session recorded in your history.`);
+      await Promise.all([
+        logWorkout({
+          plan_id: plan?.id || 'suggested_split',
+          day_id: day.id,
+          logged_date: new Date().toISOString().split('T')[0],
+          duration_minutes: 45,
+          notes: `Completed ${day.day_name} - ${day.focus}`,
+          set_logs: setLogs
+        }),
+        client.post('/workout/completions/toggle', {
+          day_label: dayLabel,
+          exercise_name: '__DAY_DONE__',
+          is_completed: true,
+        }),
+      ]);
+      setDoneDays((prev) => ({ ...prev, [dayLabel]: true }));
+      Alert.alert('Day Marked Done', `${day.day_name} is marked done for this week (resets Monday).`);
       fetchData();
     } catch (err) {
       console.error('[Workout Complete Error]', err.message);
@@ -295,42 +335,67 @@ const WorkoutScreen = ({ navigation }) => {
           </TouchableOpacity>
         </View>
       ) : (
-        displayDays.map((day, index) => (
-          <View key={day.id || index} style={styles.daySection}>
-            <TouchableOpacity
-              onPress={() => setExpandedDay(expandedDay === index ? -1 : index)}
-              style={[styles.dayHeader, { backgroundColor: theme.surface, borderColor: theme.border }]}
-            >
-              <View>
-                <Text style={[styles.dayName, { color: theme.primary }]}>{day.day_name}</Text>
-                <Text style={[styles.dayFocus, { color: theme.heading }]}>{day.focus}</Text>
-              </View>
-              <Icon name={expandedDay === index ? "chevron-up" : "chevron-down"} size={24} color={theme.textSecondary} />
-            </TouchableOpacity>
+        displayDays.map((day, index) => {
+          const dayLabel = day.day_name || String(day.id);
+          const isDayDone = !!doneDays[dayLabel];
+          const allExDone = (day.exercises || []).length > 0 &&
+            (day.exercises || []).every((ex) => !!doneExercises[`${dayLabel}__${ex.name || ex.id}`]);
 
-            {expandedDay === index && (
-              <View style={[styles.exercisesBox, { backgroundColor: theme.surface + '88', borderColor: theme.border }]}>
-                {(day.exercises || []).map((ex, exIdx) => (
-                  <ExerciseItem
-                    key={ex.id || exIdx}
-                    exercise={ex}
-                    isDone={!!doneExercises[`${day.id}_${ex.id}`]}
-                    onToggle={() => handleToggle(day.id, ex.id)}
-                  />
-                ))}
-                <TouchableOpacity
-                  style={[styles.completeBtn, { backgroundColor: theme.primary, opacity: saving ? 0.6 : 1 }]}
-                  onPress={() => handleComplete(day)}
-                  disabled={saving}
-                >
-                  <Text style={[styles.completeText, { color: theme.onPrimary }]}>
-                    {saving ? 'Saving...' : `Complete ${day.day_name}`}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
-          </View>
-        ))
+          return (
+            <View key={day.id || index} style={styles.daySection}>
+              <TouchableOpacity
+                onPress={() => setExpandedDay(expandedDay === index ? -1 : index)}
+                style={[styles.dayHeader, { backgroundColor: theme.surface, borderColor: isDayDone ? theme.success : theme.border }]}
+              >
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Text style={[styles.dayName, { color: isDayDone ? theme.success : theme.primary }]}>{day.day_name}</Text>
+                  <Text style={[styles.dayFocus, { color: theme.heading }]}>{day.focus}</Text>
+                </View>
+                {isDayDone && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: theme.success + '22', marginRight: 6 }}>
+                    <Icon name="check-circle" size={14} color={theme.success} />
+                    <Text style={{ fontSize: 10.5, fontWeight: '700', color: theme.success }}>DONE</Text>
+                  </View>
+                )}
+                <Icon name={expandedDay === index ? "chevron-up" : "chevron-down"} size={24} color={theme.textSecondary} />
+              </TouchableOpacity>
+
+              {expandedDay === index && (
+                <View style={[styles.exercisesBox, { backgroundColor: theme.surface + '88', borderColor: theme.border }]}>
+                  {(day.exercises || []).map((ex, exIdx) => (
+                    <ExerciseItem
+                      key={ex.id || exIdx}
+                      exercise={ex}
+                      isDone={!!doneExercises[`${dayLabel}__${ex.name || ex.id}`]}
+                      onToggle={() => handleToggle(day, ex)}
+                    />
+                  ))}
+                  <TouchableOpacity
+                    style={[
+                      styles.completeBtn,
+                      {
+                        backgroundColor: isDayDone ? theme.success : theme.primary,
+                        opacity: saving ? 0.6 : 1,
+                      },
+                    ]}
+                    onPress={() => handleComplete(day)}
+                    disabled={saving}
+                  >
+                    <Text style={[styles.completeText, { color: theme.onPrimary }]}>
+                      {saving
+                        ? 'Saving...'
+                        : isDayDone
+                          ? `${day.day_name} Done (This Week)`
+                          : allExDone
+                            ? `Mark ${day.day_name} Done`
+                            : `Complete ${day.day_name}`}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          );
+        })
       )}
 
       <View style={{ height: 40 }} />

@@ -35,7 +35,7 @@ const QUICK_PROMPTS = {
   ],
 };
 
-export default function CoachReferenceChat({ mode = 'workout', selectedClient }) {
+export default function CoachReferenceChat({ mode = 'workout', selectedClient, onApplyPlan }) {
   const insets = useSafeAreaInsets();
   const scrollRef = useRef(null);
   const isDiet = mode === 'diet';
@@ -53,6 +53,7 @@ export default function CoachReferenceChat({ mode = 'workout', selectedClient })
 
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState([]);
+  const [selectedItems, setSelectedItems] = useState({});
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -99,8 +100,30 @@ export default function CoachReferenceChat({ mode = 'workout', selectedClient })
       });
 
       const reply = res?.data?.reply;
-      if (!reply) throw new Error('Empty response received from assistant.');
-      setMessages([...nextHistory, { role: 'assistant', content: reply }]);
+      const plan = res?.data?.structured_plan || null;
+      if (!reply && !plan) throw new Error('Empty response received from assistant.');
+
+      const msgIdx = nextHistory.length;
+      if (plan) {
+        const initSel = {};
+        if (plan.type === 'workout') {
+          (plan.days || []).forEach((d, dIdx) => {
+            (d.exercises || []).forEach((_, eIdx) => {
+              initSel[`${msgIdx}_${dIdx}_${eIdx}`] = true;
+            });
+          });
+        } else if (plan.type === 'diet') {
+          (plan.meals || []).forEach((_, mIdx) => {
+            initSel[`${msgIdx}_${mIdx}`] = true;
+          });
+        }
+        setSelectedItems((prev) => ({ ...prev, ...initSel }));
+      }
+
+      setMessages([
+        ...nextHistory,
+        { role: 'assistant', content: reply || '', structuredPlan: plan },
+      ]);
     } catch (err) {
       const msg = err?.response?.data?.message || err?.message || 'Unable to generate reference plan.';
       setErrorMsg(msg);
@@ -326,17 +349,123 @@ export default function CoachReferenceChat({ mode = 'workout', selectedClient })
                     style={[
                       styles.bubble,
                       m.role === 'user' ? styles.bubbleUser : styles.bubbleAssistant,
+                      m.structuredPlan && { maxWidth: '100%', width: '100%' },
                     ]}
                   >
-                    <Text
-                      selectable
-                      style={[
-                        styles.bubbleText,
-                        m.role === 'user' ? styles.bubbleTextUser : styles.bubbleTextAssistant,
-                      ]}
-                    >
-                      {m.content}
-                    </Text>
+                    {m.content ? (
+                      <Text
+                        selectable
+                        style={[
+                          styles.bubbleText,
+                          m.role === 'user' ? styles.bubbleTextUser : styles.bubbleTextAssistant,
+                        ]}
+                      >
+                        {m.content}
+                      </Text>
+                    ) : null}
+
+                    {m.structuredPlan?.type === 'workout' && (
+                      <View style={{ marginTop: 8, gap: 8 }}>
+                        <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.accent }}>
+                          {m.structuredPlan.title}
+                        </Text>
+                        {(m.structuredPlan.days || []).map((d, dIdx) => (
+                          <View key={dIdx} style={{ backgroundColor: colors.surface, borderRadius: 10, padding: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: colors.heading, marginBottom: 4 }}>
+                              {d.day_name}{d.focus ? ` — ${d.focus}` : ''}
+                            </Text>
+                            {(d.exercises || []).map((ex, eIdx) => {
+                              const k = `${idx}_${dIdx}_${eIdx}`;
+                              const checked = selectedItems[k] !== false;
+                              return (
+                                <TouchableOpacity
+                                  key={eIdx}
+                                  style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}
+                                  onPress={() => setSelectedItems((prev) => ({ ...prev, [k]: !checked }))}
+                                >
+                                  <Ionicons
+                                    name={checked ? 'checkbox' : 'square-outline'}
+                                    size={18}
+                                    color={checked ? colors.accent : colors.textMuted}
+                                  />
+                                  <Text style={{ flex: 1, fontSize: 12, color: colors.heading }}>
+                                    {ex.name} ({ex.sets} × {ex.reps})
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+                        ))}
+                        {onApplyPlan && (
+                          <TouchableOpacity
+                            style={{ backgroundColor: colors.accent, borderRadius: 10, paddingVertical: 10, alignItems: 'center', marginTop: 2 }}
+                            onPress={() => {
+                              const filteredDays = (m.structuredPlan.days || []).map((d, dIdx) => ({
+                                ...d,
+                                exercises: (d.exercises || []).filter((_, eIdx) => selectedItems[`${idx}_${dIdx}_${eIdx}`] !== false),
+                              })).filter((d) => d.exercises.length > 0);
+                              onApplyPlan({ ...m.structuredPlan, days: filteredDays });
+                              setOpen(false);
+                            }}
+                          >
+                            <Text style={{ color: colors.onPrimary, fontWeight: '700', fontSize: 13 }}>
+                              Load Selected to Builder
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    )}
+
+                    {m.structuredPlan?.type === 'diet' && (
+                      <View style={{ marginTop: 8, gap: 8 }}>
+                        <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.accent }}>
+                          {m.structuredPlan.title}
+                        </Text>
+                        <Text style={{ fontSize: 11.5, color: colors.textSecondary }}>
+                          {m.structuredPlan.daily_calories} kcal · P: {m.structuredPlan.daily_protein}g · C: {m.structuredPlan.daily_carbs}g · F: {m.structuredPlan.daily_fat}g
+                        </Text>
+                        {(m.structuredPlan.meals || []).map((meal, mIdx) => {
+                          const k = `${idx}_${mIdx}`;
+                          const checked = selectedItems[k] !== false;
+                          return (
+                            <TouchableOpacity
+                              key={mIdx}
+                              style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: colors.surface, borderRadius: 10, padding: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}
+                              onPress={() => setSelectedItems((prev) => ({ ...prev, [k]: !checked }))}
+                            >
+                              <Ionicons
+                                name={checked ? 'checkbox' : 'square-outline'}
+                                size={18}
+                                color={checked ? colors.accent : colors.textMuted}
+                                style={{ marginTop: 1 }}
+                              />
+                              <View style={{ flex: 1 }}>
+                                <Text style={{ fontSize: 12, fontWeight: '700', color: colors.heading }}>
+                                  {meal.meal_type}{meal.time_slot ? ` (${meal.time_slot})` : ''} · {meal.target_calories} kcal
+                                </Text>
+                                <Text style={{ fontSize: 11.5, color: colors.textSecondary, marginTop: 2 }}>
+                                  {(meal.items || []).join(', ')}
+                                </Text>
+                              </View>
+                            </TouchableOpacity>
+                          );
+                        })}
+                        {onApplyPlan && (
+                          <TouchableOpacity
+                            style={{ backgroundColor: colors.accent, borderRadius: 10, paddingVertical: 10, alignItems: 'center', marginTop: 2 }}
+                            onPress={() => {
+                              const filteredMeals = (m.structuredPlan.meals || []).filter((_, mIdx) => selectedItems[`${idx}_${mIdx}`] !== false);
+                              onApplyPlan({ ...m.structuredPlan, meals: filteredMeals });
+                              setOpen(false);
+                            }}
+                          >
+                            <Text style={{ color: colors.onPrimary, fontWeight: '700', fontSize: 13 }}>
+                              Load Selected to Builder
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    )}
                   </View>
                 ))
               )}

@@ -8,6 +8,7 @@ import { useTheme } from '../constants/ThemeContext';
 import { getDietPlanApi } from '../api/dietApi';
 import { getCurrentMembership } from '../api/membershipApi';
 import { getProfile } from '../api/profileApi';
+import client from '../api/client';
 import { SIZES } from '../constants/theme';
 import { AuthContext } from '../context/AuthContext';
 import MembershipActivationCard from '../components/MembershipActivationCard';
@@ -24,6 +25,8 @@ const DietPlanScreen = ({ navigation }) => {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [doneMeals, setDoneMeals] = useState({});
+  const [dietDayDone, setDietDayDone] = useState(false);
 
   const [guidelines, setGuidelines] = useState([
     { id: 1, title: '3L Water Intake', sub: 'Stay hydrated throughout the day', icon: 'water-outline', checked: false },
@@ -34,11 +37,22 @@ const DietPlanScreen = ({ navigation }) => {
 
   const fetchData = async () => {
     try {
-      const [res, mem, prof] = await Promise.all([
+      const [res, mem, prof, compRes] = await Promise.all([
         getDietPlanApi().catch(() => null),
         getCurrentMembership().catch(() => null),
-        getProfile().catch(() => null)
+        getProfile().catch(() => null),
+        client.get('/diet/completions').catch(() => null),
       ]);
+
+      const mMap = {};
+      let dDone = false;
+      (compRes?.data?.items || []).forEach((row) => {
+        if (!row.is_completed) return;
+        if (row.meal_label === '__DAY_DONE__') dDone = true;
+        else mMap[row.meal_label] = true;
+      });
+      setDoneMeals(mMap);
+      setDietDayDone(dDone);
 
       const planObj = res?.data || (res?.id ? res : null);
       if (planObj && typeof planObj === 'object') {
@@ -80,6 +94,34 @@ const DietPlanScreen = ({ navigation }) => {
 
   const toggleGuideline = (id) => {
     setGuidelines(guidelines.map(g => g.id === id ? { ...g, checked: !g.checked } : g));
+  };
+
+  const handleToggleMealDone = async (mealLabel) => {
+    const nextVal = !doneMeals[mealLabel];
+    setDoneMeals((prev) => ({ ...prev, [mealLabel]: nextVal }));
+    try {
+      await client.post('/diet/completions/toggle', {
+        day_label: 'Daily',
+        meal_label: mealLabel,
+        is_completed: nextVal,
+      });
+    } catch {
+      setDoneMeals((prev) => ({ ...prev, [mealLabel]: !nextVal }));
+    }
+  };
+
+  const handleMarkDietDayDone = async () => {
+    const nextVal = !dietDayDone;
+    setDietDayDone(nextVal);
+    try {
+      await client.post('/diet/completions/toggle', {
+        day_label: 'Daily',
+        meal_label: '__DAY_DONE__',
+        is_completed: nextVal,
+      });
+    } catch {
+      setDietDayDone(!nextVal);
+    }
   };
 
   if (loading && !refreshing) {
@@ -188,33 +230,65 @@ const DietPlanScreen = ({ navigation }) => {
 
         <View style={styles.mealsList}>
           {meals.length > 0 ? (
-            meals.map((m, idx) => (
-              <View key={m.id || idx} style={[styles.mealCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                <View style={styles.mealHeader}>
-                  <View style={styles.mealTitleRow}>
-                    <View style={[styles.mealIconBox, { backgroundColor: theme.primary + '1A' }]}>
-                      <MaterialCommunityIcons name="food-apple" size={24} color={theme.primary} />
+            <>
+              {meals.map((m, idx) => {
+                const mealLabel = m.meal_type || m.title || `Meal ${idx + 1}`;
+                const isDone = !!doneMeals[mealLabel];
+                return (
+                  <View key={m.id || idx} style={[styles.mealCard, { backgroundColor: theme.surface, borderColor: isDone ? theme.success : theme.border }]}>
+                    <View style={styles.mealHeader}>
+                      <View style={[styles.mealTitleRow, { flex: 1, minWidth: 0 }]}>
+                        <TouchableOpacity
+                          onPress={() => handleToggleMealDone(mealLabel)}
+                          style={{ marginRight: 10 }}
+                        >
+                          <MaterialCommunityIcons
+                            name={isDone ? 'checkbox-marked-circle' : 'checkbox-blank-circle-outline'}
+                            size={24}
+                            color={isDone ? theme.success : theme.textSecondary}
+                          />
+                        </TouchableOpacity>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={[styles.mealType, { color: theme.heading }]} numberOfLines={1}>{mealLabel}</Text>
+                          <Text style={[styles.mealTime, { color: theme.textSecondary }]}>{m.time_slot || m.time || 'Daily'}</Text>
+                        </View>
+                      </View>
+                      <View style={[styles.kcalBadge, { backgroundColor: theme.border }]}>
+                        <Text style={[styles.kcalText, { color: theme.primary }]}>{m.target_calories || m.calories || 450} kcal</Text>
+                      </View>
                     </View>
-                    <View>
-                      <Text style={[styles.mealType, { color: theme.heading }]}>{m.meal_type || m.title || `Meal ${idx + 1}`}</Text>
-                      <Text style={[styles.mealTime, { color: theme.textSecondary }]}>{m.time_slot || m.time || 'Daily'}</Text>
-                    </View>
-                  </View>
-                  <View style={[styles.kcalBadge, { backgroundColor: theme.border }]}>
-                    <Text style={[styles.kcalText, { color: theme.primary }]}>{m.target_calories || m.calories || 450} kcal</Text>
-                  </View>
-                </View>
 
-                <View style={styles.itemsList}>
-                  {(m.items || m.food_items || []).map((food, fIdx) => (
-                    <View key={fIdx} style={styles.foodItemRow}>
-                      <MaterialCommunityIcons name="circle-medium" size={16} color={theme.primary} />
-                      <Text style={[styles.foodItemText, { color: theme.textPrimary }]}>{food}</Text>
+                    <View style={styles.itemsList}>
+                      {(m.items || m.food_items || []).map((food, fIdx) => (
+                        <View key={fIdx} style={styles.foodItemRow}>
+                          <MaterialCommunityIcons name="circle-medium" size={16} color={theme.primary} />
+                          <Text style={[styles.foodItemText, { color: theme.textPrimary }]}>{food}</Text>
+                        </View>
+                      ))}
                     </View>
-                  ))}
-                </View>
-              </View>
-            ))
+                  </View>
+                );
+              })}
+
+              <TouchableOpacity
+                style={{
+                  height: 48,
+                  borderRadius: 12,
+                  backgroundColor: dietDayDone ? theme.success : theme.primary,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  marginTop: 4,
+                  flexDirection: 'row',
+                  gap: 8,
+                }}
+                onPress={handleMarkDietDayDone}
+              >
+                <MaterialCommunityIcons name={dietDayDone ? 'check-circle' : 'check'} size={18} color={theme.onPrimary} />
+                <Text style={{ color: theme.onPrimary, fontWeight: '700', fontSize: 14.5 }}>
+                  {dietDayDone ? 'Diet Done (This Week)' : 'Mark Diet Done'}
+                </Text>
+              </TouchableOpacity>
+            </>
           ) : (
             <View style={[styles.mealCard, { backgroundColor: theme.surface, borderColor: theme.border, alignItems: 'center', padding: 24 }]}>
               <MaterialCommunityIcons name="silverware-fork-knife" size={40} color={theme.textSecondary} />

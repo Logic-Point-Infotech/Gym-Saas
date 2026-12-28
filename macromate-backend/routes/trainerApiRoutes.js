@@ -854,31 +854,71 @@ router.post('/trainer/ai/coach-assistant', protect, async (req, res) => {
     const profileContext = profileLines.length > 0 ? profileLines.join(' | ') : 'Not specified yet';
 
     const systemPrompt = mode === 'diet'
-      ? `You are a practical sports nutrition reference assistant helping a certified personal trainer draft a custom diet plan for their client (${clientName}).
+      ? `You are a sports nutrition reference assistant helping a personal trainer build a diet plan for ${clientName}.
 Client profile: ${profileContext}.
-Guidelines:
-- Suggest practical, realistic meal structures (favor Indian and everyday whole foods when appropriate).
-- Include approximate daily calories and protein/carb/fat gram targets.
-- List Breakfast, Lunch, Snack, and Dinner ideas with clear portion sizes.
-- Keep formatting clean with plain text and short bullets (no heavy markdown tables).
-- Remind the trainer briefly that this is a reference draft to review and tailor for their client (not medical advice).`
-      : `You are a practical strength and conditioning reference assistant helping a certified personal trainer draft a custom workout plan for their client (${clientName}).
+When the trainer asks for a meal plan, diet plan, or food suggestions, respond with ONLY a valid JSON object (no markdown fences) matching this exact format:
+{"summary":"<1 short sentence>","title":"<short plan title>","daily_calories":<number>,"daily_protein":<number>,"daily_carbs":<number>,"daily_fat":<number>,"meals":[{"meal_type":"<Breakfast|Lunch|Snack|Dinner>","time_slot":"<e.g. 8:30 AM>","target_calories":<number>,"items":["<food + portion>","<food + portion>"]}]}
+Keep portions realistic and prefer Indian/everyday whole foods when appropriate. Always replace placeholders with real values.`
+      : `You are a strength and conditioning reference assistant helping a personal trainer build a workout plan for ${clientName}.
 Client profile: ${profileContext}.
-Guidelines:
-- Suggest specific exercises organized by day/split with sets, reps, and short rest/form cues.
-- Tailor volume, exercise selection, and intensity to the client's BMI, body type, goal, and any noted limitations.
-- Keep formatting clean with plain text and short bullets (no heavy markdown tables).
-- Remind the trainer briefly that this is a reference draft to review and tailor for their client (not medical advice).`;
+When the trainer asks for a workout plan, exercises, or split, respond with ONLY a valid JSON object (no markdown fences) matching this exact format:
+{"summary":"<1 short sentence>","title":"<short routine title>","days":[{"day_name":"<Day 1 / Monday>","focus":"<muscle focus>","exercises":[{"name":"<exercise name>","sets":"<e.g. 3>","reps":"<e.g. 10-12>","instructions":"<short cue>"}]}]}
+Tailor volume and exercises to the client's BMI, body type, goal, and limitations. Always replace placeholders with real values.`;
 
     const reply = await generateGemmaChat({
       messages,
       systemPrompt,
-      maxTokens: 1100,
-      temperature: 0.4,
+      maxTokens: 1500,
+      temperature: 0.3,
     });
 
+    // Try extracting structured JSON matching our builder schema
+    let structuredPlan = null;
+    try {
+      const cleaned = String(reply || '').replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
+      const s = cleaned.indexOf('{');
+      const e = cleaned.lastIndexOf('}');
+      if (s !== -1 && e > s) {
+        const parsed = JSON.parse(cleaned.slice(s, e + 1).replace(/,\s*([}\]])/g, '$1'));
+        if (mode === 'workout' && Array.isArray(parsed?.days) && parsed.days.length > 0) {
+          structuredPlan = {
+            type: 'workout',
+            title: String(parsed.title || 'Custom Workout Plan').trim(),
+            summary: String(parsed.summary || '').trim(),
+            days: parsed.days.map((d, dIdx) => ({
+              day_name: String(d.day_name || `Day ${dIdx + 1}`).trim(),
+              focus: String(d.focus || '').trim(),
+              exercises: (Array.isArray(d.exercises) ? d.exercises : []).map((ex) => ({
+                name: String(ex.name || '').trim(),
+                sets: String(ex.sets || '3').trim(),
+                reps: String(ex.reps || '10-12').trim(),
+                instructions: String(ex.instructions || '').trim(),
+              })).filter((ex) => ex.name),
+            })).filter((d) => d.exercises.length > 0),
+          };
+        } else if (mode === 'diet' && Array.isArray(parsed?.meals) && parsed.meals.length > 0) {
+          structuredPlan = {
+            type: 'diet',
+            title: String(parsed.title || 'Custom Diet Plan').trim(),
+            summary: String(parsed.summary || '').trim(),
+            daily_calories: Math.round(parseFloat(parsed.daily_calories) || 2000),
+            daily_protein: Math.round(parseFloat(parsed.daily_protein) || 130),
+            daily_carbs: Math.round(parseFloat(parsed.daily_carbs) || 200),
+            daily_fat: Math.round(parseFloat(parsed.daily_fat) || 60),
+            meals: parsed.meals.map((m) => ({
+              meal_type: String(m.meal_type || 'Meal').trim(),
+              time_slot: String(m.time_slot || '').trim(),
+              target_calories: Math.round(parseFloat(m.target_calories) || 400),
+              items: Array.isArray(m.items) ? m.items.map((x) => String(x).trim()).filter(Boolean) : [],
+            })).filter((m) => m.items.length > 0),
+          };
+        }
+      }
+    } catch {}
+
     return res.json({
-      reply,
+      reply: structuredPlan ? (structuredPlan.summary || 'Select the items you want to include below.') : reply,
+      structured_plan: structuredPlan,
       mode,
       model: 'vyayamai-coach',
     });

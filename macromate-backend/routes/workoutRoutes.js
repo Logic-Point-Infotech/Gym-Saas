@@ -8,9 +8,15 @@ const {
   logWorkout,
   getWorkoutHistory
 } = require('../controllers/workoutController');
+const {
+  getWorkoutCompletions,
+  toggleWorkoutCompletion,
+} = require('../controllers/completionController');
 const { protect } = require('../middlewares/authMiddleware');
 
 router.get('/plan', protect, getWorkoutPlan);
+router.get('/completions', protect, getWorkoutCompletions);
+router.post('/completions/toggle', protect, toggleWorkoutCompletion);
 router.get('/client/:clientId', protect, getWorkoutPlanForClient);
 router.get('/client', protect, getWorkoutPlanForClient);
 router.get('/history', protect, getWorkoutHistory);
