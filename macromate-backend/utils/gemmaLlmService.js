@@ -119,7 +119,7 @@ function extractTextFromResponse(data) {
     .trim();
 }
 
-async function callGenerateContent({ contents, temperature, maxTokens, timeoutMs, preferVision = false }) {
+async function callGenerateContent({ contents, temperature, maxTokens, timeoutMs = 15000, preferVision = false }) {
   const apiKey = getGemmaApiKey();
   if (!apiKey) {
     const err = new Error('Gemma AI is not configured. Set GEMINI_API_KEY on the backend.');
@@ -129,14 +129,34 @@ async function callGenerateContent({ contents, temperature, maxTokens, timeoutMs
   }
 
   const primary = await resolveGemmaModel(apiKey, preferVision);
-  const candidates = Array.isArray(primary.models) && primary.models.length > 0
+  const discovered = Array.isArray(primary.models) && primary.models.length > 0
     ? primary.models
     : [primary.model];
 
+  // Try each discovered model once, with 1 short retry on transient 503 for the primary model
+  const attempts = [];
+  if (discovered[0]) {
+    attempts.push({ modelName: discovered[0], delayMs: 0 });
+    attempts.push({ modelName: discovered[0], delayMs: 700 });
+  }
+  for (let i = 1; i < Math.min(discovered.length, 4); i++) {
+    attempts.push({ modelName: discovered[i], delayMs: 300 });
+  }
+
+  const perAttemptMs = preferVision ? Math.min(timeoutMs, 16000) : Math.min(timeoutMs, 11000);
+  const overallDeadline = Date.now() + (preferVision ? 32000 : 24000);
   let lastErr = null;
-  for (const modelName of candidates) {
+
+  for (const { modelName, delayMs } of attempts) {
+    const remaining = overallDeadline - Date.now();
+    if (remaining < 3000) break;
+
+    if (delayMs > 0) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), Math.min(perAttemptMs, remaining - 500));
 
     try {
       const response = await fetch(buildUrl(primary.version, modelName, apiKey), {
@@ -167,12 +187,11 @@ async function callGenerateContent({ contents, temperature, maxTokens, timeoutMs
         err.status = response.status;
         lastErr = err;
 
-        // If overloaded (503), rate-limited (429), or model missing (404), try next Gemma model automatically
         if ([503, 429, 404].includes(response.status)) {
           if (response.status === 404 && modelName === primary.model) {
             cachedResolution = null;
           }
-          console.warn(`[Gemma Fallback] ${modelName} returned ${response.status}, trying next model...`);
+          console.warn(`[Gemma Fallback] ${modelName} returned ${response.status}, retrying/rotating...`);
           continue;
         }
         throw err;
@@ -190,7 +209,7 @@ async function callGenerateContent({ contents, temperature, maxTokens, timeoutMs
       return { content, model: modelName };
     } catch (err) {
       if (err.name === 'AbortError') {
-        lastErr = new Error('Gemma AI request timed out. Please try again.');
+        lastErr = new Error('Model response timed out. Please try again.');
         lastErr.code = 'GEMMA_TIMEOUT';
         lastErr.status = 504;
         continue;
@@ -204,7 +223,7 @@ async function callGenerateContent({ contents, temperature, maxTokens, timeoutMs
     }
   }
 
-  throw lastErr || new Error('All Gemma models are currently busy. Please try again or enter your meal manually.');
+  throw lastErr || new Error('All Gemma models are currently busy. Please try again or use Type Food Manually.');
 }
 
 async function generateGemmaText(
