@@ -9,6 +9,7 @@ import { getCurrentMembership } from '../api/membershipApi';
 import { getProfile } from '../api/profileApi';
 import client from '../api/client';
 import ExerciseItem from '../components/ExerciseItem';
+import ExerciseDetailModal from '../components/ExerciseDetailModal';
 import MembershipActivationCard from '../components/MembershipActivationCard';
 import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
 
@@ -101,6 +102,7 @@ const WorkoutScreen = ({ navigation }) => {
   const [activeTab, setActiveTab] = useState('trainer'); // 'trainer' or 'suggested'
   const [doneExercises, setDoneExercises] = useState({}); // { dayLabel_exName: true }
   const [doneDays, setDoneDays] = useState({}); // { dayLabel: true }
+  const [inspectedExercise, setInspectedExercise] = useState(null);
 
   const fetchData = async () => {
     try {
@@ -368,6 +370,7 @@ const WorkoutScreen = ({ navigation }) => {
                       exercise={ex}
                       isDone={!!doneExercises[`${dayLabel}__${ex.name || ex.id}`]}
                       onToggle={() => handleToggle(day, ex)}
+                      onInspect={() => setInspectedExercise(ex)}
                     />
                   ))}
                   <TouchableOpacity
@@ -399,6 +402,11 @@ const WorkoutScreen = ({ navigation }) => {
       )}
 
       <View style={{ height: 40 }} />
+      <ExerciseDetailModal
+        visible={!!inspectedExercise}
+        exercise={inspectedExercise}
+        onClose={() => setInspectedExercise(null)}
+      />
     </ScrollView>
   );
 };

@@ -18,6 +18,7 @@ import { colors } from '../theme/colors';
 import { AuthContext } from '../../context/AuthContext';
 import client from '../../api/client';
 import CoachReferenceChat from '../components/CoachReferenceChat';
+import ExerciseDetailModal from '../../components/ExerciseDetailModal';
 
 const createEmptyExercise = () => ({
   id: `ex_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
@@ -64,6 +65,7 @@ const TrainerConnectionScreen = () => {
   const [assignedDiet, setAssignedDiet] = useState(null);
   const [workoutCompletions, setWorkoutCompletions] = useState([]);
   const [dietCompletions, setDietCompletions] = useState([]);
+  const [inspectedExercise, setInspectedExercise] = useState(null);
   const [loadingPlans, setLoadingPlans] = useState(false);
 
   // Custom Workout Builder State
@@ -562,9 +564,16 @@ const TrainerConnectionScreen = () => {
                                 (c) => c.is_completed && c.day_label === d.day_name && c.exercise_name === ex.name
                               );
                               return (
-                                <Text key={ex.id || eIdx} style={[styles.assignedExText, exDone && { color: '#4CAF50' }]}>
-                                  {exDone ? '✓' : '•'} {ex.name} ({ex.sets} × {ex.reps}){ex.instructions ? ` — ${ex.instructions}` : ''}
-                                </Text>
+                                <TouchableOpacity
+                                  key={ex.id || eIdx}
+                                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4, gap: 8 }}
+                                  onPress={() => setInspectedExercise(ex)}
+                                >
+                                  <Text style={[styles.assignedExText, { flex: 1 }, exDone && { color: '#4CAF50' }]}>
+                                    {exDone ? '✓' : '•'} {ex.name} ({ex.sets} × {ex.reps}){ex.instructions ? ` — ${ex.instructions}` : ''}
+                                  </Text>
+                                  <Ionicons name="information-circle-outline" size={16} color={colors.accent} />
+                                </TouchableOpacity>
                               );
                             })}
                           </View>
@@ -883,6 +892,11 @@ const TrainerConnectionScreen = () => {
         }}
       />
     )}
+    <ExerciseDetailModal
+      visible={!!inspectedExercise}
+      exercise={inspectedExercise}
+      onClose={() => setInspectedExercise(null)}
+    />
     </View>
   );
 };

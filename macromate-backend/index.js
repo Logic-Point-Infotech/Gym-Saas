@@ -87,6 +87,7 @@ const dietRoutes = require('./routes/dietRoutes');
 const messageRoutes = require('./routes/messageRoutes');
 const appointmentRoutes = require('./routes/appointmentRoutes');
 const integrationRoutes = require('./routes/integrationRoutes');
+const exerciseRoutes = require('./routes/exerciseRoutes');
 
 // Mount Routes & Aliases
 app.use('/api/auth', authRateLimiter, authRoutes);
@@ -105,6 +106,7 @@ app.use('/api/diet-plans', dietRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/api/appointments', appointmentRoutes);
 app.use('/api/integration', integrationRoutes);
+app.use('/api/exercises', exerciseRoutes);
 app.use('/api', trainerApiRoutes);
 
 // Global Error Handler
