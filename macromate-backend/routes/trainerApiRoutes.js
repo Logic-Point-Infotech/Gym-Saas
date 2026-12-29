@@ -824,6 +824,134 @@ router.get('/tips/daily', async (req, res) => {
   }
 });
 
+// --- TRAINER RECRUIT CLIENT BY UNIQUE MEMBER ID (SAME GYM, NO-GYM, OR CROSS-GYM WITH NO-TRAINER MEMBERSHIP) ---
+router.post('/trainer/recruit-client', protect, async (req, res) => {
+  try {
+    const trainerId = req.user?.id;
+    const role = String(req.user?.role || '').toLowerCase();
+    if (!trainerId || !['trainer', 'coach', 'admin', 'gym_owner'].includes(role)) {
+      return res.status(403).json({ message: 'Only trainers can recruit clients by ID.' });
+    }
+
+    const rawMemberId = String(req.body?.member_id || req.body?.client_member_id || '').trim().toUpperCase();
+    if (!rawMemberId) {
+      return res.status(400).json({ message: 'Please enter the client Member ID (e.g. VM-2026-00029).' });
+    }
+
+    const [trainerRows] = await db.query('SELECT id, name, gym_id FROM users WHERE id = ? LIMIT 1', [trainerId]);
+    const trainer = trainerRows?.[0];
+    if (!trainer) {
+      return res.status(404).json({ message: 'Trainer account not found.' });
+    }
+
+    const [clientRows] = await db.query(
+      `SELECT id, name, email, member_id, role, gym_id
+       FROM users
+       WHERE UPPER(TRIM(member_id)) = ? AND UPPER(role) = 'CLIENT'
+       LIMIT 1`,
+      [rawMemberId]
+    );
+    const targetClient = clientRows?.[0];
+    if (!targetClient) {
+      return res.status(404).json({ message: `No client account found with ID "${rawMemberId}".` });
+    }
+
+    if (targetClient.id === trainerId) {
+      return res.status(400).json({ message: 'You cannot recruit your own trainer account as a client.' });
+    }
+
+    // Reject if client already has an active trainer
+    const [activeAlloc] = await db.query(
+      `SELECT ta.trainer_id, u.name as trainer_name
+       FROM trainer_allocations ta
+       LEFT JOIN users u ON ta.trainer_id = u.id
+       WHERE ta.client_id = ? AND ta.is_active = TRUE
+       LIMIT 1`,
+      [targetClient.id]
+    );
+    if (activeAlloc && activeAlloc.length > 0) {
+      if (activeAlloc[0].trainer_id === trainerId) {
+        return res.json({
+          success: true,
+          message: `${targetClient.name} is already linked to you.`,
+          client: targetClient,
+        });
+      }
+      return res.status(409).json({
+        message: `${targetClient.name} is already assigned to another coach (${activeAlloc[0].trainer_name || 'Assigned Coach'}). They must disconnect first.`,
+      });
+    }
+
+    const sameGym = Boolean(trainer.gym_id && targetClient.gym_id && trainer.gym_id === targetClient.gym_id);
+    const clientHasNoGym = !targetClient.gym_id;
+
+    // Cross-gym rule: ONLY allowed if client's active membership does NOT include a gym trainer
+    if (!sameGym && !clientHasNoGym) {
+      const [memRows] = await db.query(
+        `SELECT id, status, "includesTrainer" as includes_trainer
+         FROM memberships
+         WHERE client_id = ? AND UPPER(status) = 'ACTIVE'
+         ORDER BY end_date DESC NULLS LAST
+         LIMIT 1`,
+        [targetClient.id]
+      ).catch(() => [[]]);
+
+      const activeMem = memRows?.[0];
+      const hasGymTrainerIncluded =
+        activeMem &&
+        (activeMem.includes_trainer === true ||
+          activeMem.includes_trainer === 1 ||
+          String(activeMem.includes_trainer).toLowerCase() === 'true');
+
+      if (!activeMem) {
+        return res.status(403).json({
+          message: `${targetClient.name} belongs to another gym without an active no-trainer membership. They must hold a no-trainer membership in their gym to connect with an outside trainer.`,
+        });
+      }
+      if (hasGymTrainerIncluded) {
+        return res.status(403).json({
+          message: `${targetClient.name}'s current gym membership already includes a personal trainer. Outside-trainer recruitment is only allowed on a no-trainer membership.`,
+        });
+      }
+    }
+
+    // Link via upsert (handles re-recruiting former clients cleanly)
+    await db.query(
+      `INSERT INTO trainer_allocations (trainer_id, client_id, is_active, allocated_at, unallocated_at)
+       VALUES (?, ?, TRUE, NOW(), NULL)
+       ON CONFLICT (trainer_id, client_id)
+       DO UPDATE SET is_active = TRUE, allocated_at = NOW(), unallocated_at = NULL`,
+      [trainerId, targetClient.id]
+    );
+
+    // Notify client
+    await db.query(
+      `INSERT INTO notifications (user_id, title, message, is_read, sent_at)
+       VALUES (?, ?, ?, FALSE, NOW())`,
+      [
+        targetClient.id,
+        'New Personal Coach Connected',
+        `${trainer.name || 'A trainer'} has connected with you${clientHasNoGym ? ' and unlocked your coaching workspace.' : '.'}`,
+      ]
+    ).catch(() => {});
+
+    return res.status(201).json({
+      success: true,
+      message: `${targetClient.name} (${targetClient.member_id}) recruited successfully!`,
+      connection_type: sameGym ? 'same_gym' : (clientHasNoGym ? 'independent_no_gym' : 'cross_gym_no_trainer_membership'),
+      client: {
+        id: targetClient.id,
+        name: targetClient.name,
+        member_id: targetClient.member_id,
+        gym_id: targetClient.gym_id,
+      },
+    });
+  } catch (err) {
+    console.error('[/trainer/recruit-client Error]', err.message);
+    return res.status(500).json({ message: 'Failed to recruit client by ID.' });
+  }
+});
+
 // --- TRAINER REFERENCE COACH ASSISTANT (WORKOUTS & DIET CHATBOT, POWERED BY GEMMA) ---
 router.post('/trainer/ai/coach-assistant', protect, async (req, res) => {
   try {

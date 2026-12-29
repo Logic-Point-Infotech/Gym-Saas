@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   Alert,
   RefreshControl,
+  Modal,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -98,6 +99,31 @@ const TrainerConnectionScreen = () => {
   const [libraryOptions, setLibraryOptions] = useState([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [loadingPlans, setLoadingPlans] = useState(false);
+
+  // Recruit Client by Unique Member ID Modal
+  const [recruitModalVisible, setRecruitModalVisible] = useState(false);
+  const [recruitMemberId, setRecruitMemberId] = useState('');
+  const [recruiting, setRecruiting] = useState(false);
+
+  const handleRecruitClientById = async () => {
+    const cleanId = recruitMemberId.trim().toUpperCase();
+    if (!cleanId) {
+      Alert.alert('Missing ID', 'Please enter the client Member ID (e.g. VM-2026-00029).');
+      return;
+    }
+    setRecruiting(true);
+    try {
+      const res = await client.post('/trainer/recruit-client', { member_id: cleanId });
+      Alert.alert('Client Recruited', res?.data?.message || 'Client linked successfully.');
+      setRecruitMemberId('');
+      setRecruitModalVisible(false);
+      fetchAssignedClients();
+    } catch (err) {
+      Alert.alert('Unable to Recruit', err?.response?.data?.message || err?.message || 'Failed to recruit client by ID.');
+    } finally {
+      setRecruiting(false);
+    }
+  };
 
   const loadExercisesForMuscle = useCallback(async (muscleFilter = '', searchText = '') => {
     setLibraryLoading(true);
@@ -482,9 +508,18 @@ const TrainerConnectionScreen = () => {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
     >
       {/* Header */}
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>My Clients Workspace</Text>
-        <Text style={styles.headerSub}>Manage assigned gym athletes, custom plans, and messaging</Text>
+      <View style={[styles.header, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 }]}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={styles.headerTitle}>My Clients Workspace</Text>
+          <Text style={styles.headerSub}>Manage assigned athletes, custom plans, and messaging</Text>
+        </View>
+        <TouchableOpacity
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.accent, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, flexShrink: 0 }}
+          onPress={() => setRecruitModalVisible(true)}
+        >
+          <Ionicons name="person-add-outline" size={14} color={colors.onPrimary} />
+          <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.onPrimary }}>Recruit ID</Text>
+        </TouchableOpacity>
       </View>
 
       {!isRecruited ? (
@@ -994,6 +1029,42 @@ const TrainerConnectionScreen = () => {
       exercise={inspectedExercise}
       onClose={() => setInspectedExercise(null)}
     />
+
+    {/* Recruit Client by Unique Member ID Modal */}
+    <Modal visible={recruitModalVisible} transparent animationType="fade" onRequestClose={() => setRecruitModalVisible(false)}>
+      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', padding: 20 }}>
+        <View style={{ backgroundColor: colors.surface, borderRadius: 20, padding: 20, borderWidth: 1, borderColor: colors.border }}>
+          <Text style={{ fontSize: 17, fontWeight: '700', color: colors.heading, marginBottom: 6 }}>Recruit Client by ID</Text>
+          <Text style={{ fontSize: 12.5, color: colors.textSecondary, lineHeight: 18, marginBottom: 14 }}>
+            Enter a client's unique Member ID (e.g. VM-2026-00029). Works for same-gym clients, no-gym clients, or outside-gym clients holding a no-trainer membership.
+          </Text>
+          <TextInput
+            style={[styles.input, { textTransform: 'uppercase' }]}
+            placeholder="VM-2026-00029"
+            placeholderTextColor={colors.textMuted}
+            autoCapitalize="characters"
+            value={recruitMemberId}
+            onChangeText={setRecruitMemberId}
+          />
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
+            <TouchableOpacity style={{ paddingVertical: 10, paddingHorizontal: 14 }} onPress={() => setRecruitModalVisible(false)}>
+              <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={{ backgroundColor: colors.accent, paddingVertical: 10, paddingHorizontal: 18, borderRadius: 10, opacity: recruiting ? 0.65 : 1 }}
+              onPress={handleRecruitClientById}
+              disabled={recruiting}
+            >
+              {recruiting ? (
+                <ActivityIndicator size="small" color={colors.onPrimary} />
+              ) : (
+                <Text style={{ color: colors.onPrimary, fontWeight: '700' }}>Recruit Client</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
     </View>
   );
 };

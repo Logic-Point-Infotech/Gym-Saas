@@ -1,8 +1,9 @@
 // src/screens/ProfileScreen.js
 import React, { useState, useEffect, useContext } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, Modal, TextInput, Linking } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, Modal, TextInput, Linking, Image } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { launchImageLibrary } from 'react-native-image-picker';
 import { useTheme } from '../constants/ThemeContext';
 import { getProfile, updateProfile } from '../api/profileApi';
 import { changePasswordApi, deleteAccountApi } from '../api/authApi';
@@ -20,6 +21,30 @@ const ProfileScreen = ({ navigation }) => {
   const [membership, setMembership] = useState(null);
   const [loading, setLoading] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+
+  const handlePickAvatar = async () => {
+    try {
+      const res = await launchImageLibrary({
+        mediaType: 'photo',
+        maxWidth: 320,
+        maxHeight: 320,
+        quality: 0.6,
+        includeBase64: true,
+      });
+      if (res.didCancel || !res.assets?.[0]?.base64) return;
+      const asset = res.assets[0];
+      const dataUri = `data:${asset.type || 'image/jpeg'};base64,${asset.base64}`;
+      setAvatarUploading(true);
+      await updateProfile({ avatar_url: dataUri });
+      setUser((prev) => ({ ...(prev || {}), avatar_url: dataUri, profile_photo_url: dataUri }));
+      Alert.alert('Updated', 'Profile picture updated.');
+    } catch (err) {
+      Alert.alert('Upload Failed', err?.message || 'Unable to update profile picture.');
+    } finally {
+      setAvatarUploading(false);
+    }
+  };
   const [passwordModalVisible, setPasswordModalVisible] = useState(false);
   const [deleteModalVisible, setDeleteModalVisible] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -182,9 +207,29 @@ const ProfileScreen = ({ navigation }) => {
           <Text style={[styles.memberIdVal, { color: theme.primary }]}>{user?.member_id || '—'}</Text>
         </View>
 
-        <View style={[styles.avatarBox, { borderColor: theme.primary }]}>
-          <Icon name="account" size={60} color={theme.primary} />
-        </View>
+        <TouchableOpacity
+          style={[styles.avatarBox, { borderColor: theme.primary, overflow: 'hidden', position: 'relative' }]}
+          onPress={handlePickAvatar}
+          disabled={avatarUploading}
+          activeOpacity={0.8}
+        >
+          {(user?.avatar_url || user?.profile_photo_url) ? (
+            <Image
+              source={{ uri: user.avatar_url || user.profile_photo_url }}
+              style={{ width: '100%', height: '100%' }}
+              resizeMode="cover"
+            />
+          ) : (
+            <Icon name="account" size={60} color={theme.primary} />
+          )}
+          <View style={{ position: 'absolute', bottom: 0, right: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.55)', paddingVertical: 3, alignItems: 'center' }}>
+            {avatarUploading ? (
+              <ActivityIndicator size="small" color={theme.primary} />
+            ) : (
+              <Icon name="camera" size={14} color={theme.primary} />
+            )}
+          </View>
+        </TouchableOpacity>
         <Text style={[styles.name, { color: theme.heading }]}>{user?.name || 'Athlete'}</Text>
         <Text style={[styles.email, { color: theme.textSecondary }]}>{user?.email || ''}</Text>
 

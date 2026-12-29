@@ -57,16 +57,6 @@ export const getMembershipStatus = (user, membership, history) => {
 export const getClientAccountState = (user, membership, profile) => {
   const isActiveMembership = membership && String(membership.status).toLowerCase() === 'active';
 
-  if (!isActiveMembership) {
-    return CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE;
-  }
-
-  // Determine whether the selected membership option includes personal trainer
-  const includesTrainer = membership.includes_trainer === true ||
-                          membership.includesTrainer === true ||
-                          membership.includes_trainer === 1 ||
-                          membership.includes_trainer === 'true';
-
   // Determine whether a trainer is actually assigned to this client
   const hasAssignedTrainer = !!(
     profile?.trainer_name ||
@@ -76,11 +66,31 @@ export const getClientAccountState = (user, membership, profile) => {
     user?.trainer_name
   );
 
+  // Unlock trainer connection for no-gym clients recruited directly by a trainer via unique ID
+  const hasNoGym = !(profile?.gym_id || user?.gym_id || membership?.gym_id);
+  if (!isActiveMembership) {
+    if (hasNoGym && hasAssignedTrainer) {
+      return CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_ASSIGNED;
+    }
+    return CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE;
+  }
+
+  // Determine whether the selected membership option includes personal trainer
+  const includesTrainer = membership.includes_trainer === true ||
+                          membership.includesTrainer === true ||
+                          membership.includes_trainer === 1 ||
+                          membership.includes_trainer === 'true';
+
   if (includesTrainer) {
     if (hasAssignedTrainer) {
       return CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_ASSIGNED;
     }
     return CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_UNASSIGNED;
+  }
+
+  // Also show assigned outside trainer on a no-trainer membership if recruited by ID
+  if (hasAssignedTrainer) {
+    return CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_ASSIGNED;
   }
 
   return CLIENT_ACCOUNT_STATES.ACTIVE_WITHOUT_TRAINER;

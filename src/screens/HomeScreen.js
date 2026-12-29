@@ -164,8 +164,8 @@ const HomeScreen = ({ navigation }) => {
         </TouchableOpacity>
       </View>
 
-      {/* PENDING RECRUITMENT BANNER WHEN UNASSOCIATED WITH A GYM */}
-      {!isRecruited && (
+      {/* PENDING RECRUITMENT BANNER WHEN UNASSOCIATED WITH BOTH GYM AND TRAINER */}
+      {!isRecruited && !assignedCoachName && (
         <View style={[styles.pendingCard, { backgroundColor: theme.surface, borderColor: '#FF9800' }]}>
           <View style={styles.pendingHeader}>
             <Icon name="clock-outline" size={26} color="#FF9800" />
@@ -185,8 +185,8 @@ const HomeScreen = ({ navigation }) => {
         </View>
       )}
 
-      {/* Membership Status Summary Card */}
-      {isRecruited && (
+      {/* Membership / Coach Status Summary Card */}
+      {(isRecruited || !!assignedCoachName) && (
         <TouchableOpacity
           style={[styles.membershipCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
           onPress={() => {

@@ -9,15 +9,17 @@ const getProfile = async (req, res, next) => {
     }
 
     const [rows] = await db.query(
-      `SELECT u.id, u.name, u.email, u.phone, u.avatar_url as profile_photo_url, u.member_id, u.role, u.gym_id,
+      `SELECT u.id, u.name, u.email, u.phone, u.avatar_url, u.avatar_url as profile_photo_url, u.member_id, u.role, u.gym_id,
               g.name as gym_name, g.logo_url as gym_logo_url,
               cp.age, cp.gender, cp.height_cm, cp.weight_kg, cp.bmi, cp.fitness_goal,
               cp.dietary_preference, cp.activity_level, cp.daily_calorie_target,
+              tp.specialization, tp.experience_years, tp.bio,
               m.status as membership_status, m."planName" as plan_name,
-              t.id as trainer_id, t.name as trainer_name, t.email as trainer_email
+              t.id as trainer_id, t.name as trainer_name, t.email as trainer_email, t.avatar_url as trainer_avatar_url
        FROM users u
        LEFT JOIN gyms g ON u.gym_id = g.id
        LEFT JOIN client_profiles cp ON u.id = cp.client_id
+       LEFT JOIN trainer_profiles tp ON u.id = tp.trainer_id
        LEFT JOIN memberships m ON u.id = m.client_id AND UPPER(m.status) = 'ACTIVE'
        LEFT JOIN trainer_allocations ta ON u.id = ta.client_id AND ta.is_active = TRUE
        LEFT JOIN users t ON ta.trainer_id = t.id
@@ -30,7 +32,8 @@ const getProfile = async (req, res, next) => {
     if (rows && rows.length > 0) {
       const u = rows[0];
       const gymName = u.gym_name || (u.gym_id ? 'Active Gym' : null);
-      const hasTrainer = Boolean(u.gym_id && u.trainer_id && u.trainer_name);
+      // Allow trainer connection even when client has no gym (recruited by trainer via unique ID)
+      const hasTrainer = Boolean(u.trainer_id && u.trainer_name);
       return res.json({
         ...u,
         role: (u.role || '').toLowerCase(),
@@ -39,11 +42,14 @@ const getProfile = async (req, res, next) => {
         gymName: gymName,
         gym_logo_url: u.gym_id ? (u.gym_logo_url || null) : null,
         phone: u.phone || '',
+        avatar_url: u.avatar_url || null,
+        profile_photo_url: u.avatar_url || null,
         plan_name: u.plan_name || null,
         trainer_id: hasTrainer ? u.trainer_id : null,
         trainer_name: hasTrainer ? u.trainer_name : null,
         trainerName: hasTrainer ? u.trainer_name : null,
-        trainer_email: hasTrainer ? u.trainer_email : null
+        trainer_email: hasTrainer ? u.trainer_email : null,
+        trainer_avatar_url: hasTrainer ? (u.trainer_avatar_url || null) : null,
       });
     }
 
@@ -61,35 +67,115 @@ const updateProfile = async (req, res, next) => {
       return res.status(401).json({ message: 'Unauthorized' });
     }
 
-    const { name, phone, age, gender, height_cm, weight_kg, fitness_goal, dietary_preference } = req.body;
+    const {
+      name,
+      phone,
+      avatar_url,
+      profile_photo_url,
+      age,
+      gender,
+      height_cm,
+      weight_kg,
+      fitness_goal,
+      dietary_preference,
+      specialization,
+      experience_years,
+      bio,
+    } = req.body;
 
-    if (name || phone) {
+    const finalAvatar = avatar_url !== undefined ? avatar_url : profile_photo_url;
+    if (finalAvatar && String(finalAvatar).length > 500000) {
+      return res.status(413).json({ message: 'Profile picture is too large. Please pick a smaller image.' });
+    }
+
+    await db.query(
+      `UPDATE users
+       SET name = COALESCE(NULLIF(?, ''), name),
+           phone = COALESCE(?, phone),
+           avatar_url = CASE WHEN ? IS NOT NULL THEN ? ELSE avatar_url END,
+           updated_at = NOW()
+       WHERE id = ?`,
+      [
+        name !== undefined ? String(name).trim() : null,
+        phone !== undefined ? String(phone).trim() : null,
+        finalAvatar !== undefined ? finalAvatar : null,
+        finalAvatar !== undefined ? finalAvatar : null,
+        userId,
+      ]
+    );
+
+    const role = String(req.user?.role || '').toLowerCase();
+    if (role === 'trainer' || role === 'coach' || specialization !== undefined || experience_years !== undefined || bio !== undefined) {
       await db.query(
-        'UPDATE users SET name = COALESCE(?, name), phone = COALESCE(?, phone), updated_at = NOW() WHERE id = ?',
-        [name, phone, userId]
+        `INSERT INTO trainer_profiles (id, trainer_id, specialization, experience_years, phone, bio, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, NOW())
+         ON CONFLICT (trainer_id) DO UPDATE SET
+           specialization = COALESCE(EXCLUDED.specialization, trainer_profiles.specialization),
+           experience_years = COALESCE(EXCLUDED.experience_years, trainer_profiles.experience_years),
+           phone = COALESCE(EXCLUDED.phone, trainer_profiles.phone),
+           bio = COALESCE(EXCLUDED.bio, trainer_profiles.bio),
+           updated_at = NOW()`,
+        [
+          `tp_${userId}`,
+          userId,
+          specialization !== undefined ? String(specialization).trim() : null,
+          experience_years !== undefined && experience_years !== '' ? parseInt(experience_years, 10) : null,
+          phone !== undefined ? String(phone).trim() : null,
+          bio !== undefined ? String(bio).trim() : null,
+        ]
+      ).catch(() => {});
+
+      if (role === 'trainer' || role === 'coach') {
+        return res.json({
+          message: 'Trainer profile updated successfully',
+          name: name !== undefined ? String(name).trim() : undefined,
+          phone: phone !== undefined ? String(phone).trim() : undefined,
+          avatar_url: finalAvatar !== undefined ? finalAvatar : undefined,
+          specialization,
+          experience_years,
+          bio,
+        });
+      }
+    }
+
+    const h = height_cm !== undefined ? parseFloat(height_cm) : null;
+    const w = weight_kg !== undefined ? parseFloat(weight_kg) : null;
+    const bmi = (h && w && h > 0) ? (w / ((h / 100) * (h / 100))).toFixed(1) : null;
+
+    if (age !== undefined || gender !== undefined || h !== null || w !== null || fitness_goal !== undefined || dietary_preference !== undefined || phone !== undefined) {
+      await db.query(
+        `INSERT INTO client_profiles (client_id, age, gender, height_cm, weight_kg, bmi, fitness_goal, dietary_preference, phone)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (client_id) DO UPDATE SET
+           age = COALESCE(EXCLUDED.age, client_profiles.age),
+           gender = COALESCE(EXCLUDED.gender, client_profiles.gender),
+           height_cm = COALESCE(EXCLUDED.height_cm, client_profiles.height_cm),
+           weight_kg = COALESCE(EXCLUDED.weight_kg, client_profiles.weight_kg),
+           bmi = COALESCE(EXCLUDED.bmi, client_profiles.bmi),
+           fitness_goal = COALESCE(EXCLUDED.fitness_goal, client_profiles.fitness_goal),
+           dietary_preference = COALESCE(EXCLUDED.dietary_preference, client_profiles.dietary_preference),
+           phone = COALESCE(EXCLUDED.phone, client_profiles.phone)`,
+        [
+          userId,
+          age !== undefined ? parseInt(age, 10) : 25,
+          gender || 'male',
+          h || 170,
+          w || 70,
+          bmi || 22.0,
+          fitness_goal || 'muscle_gain',
+          dietary_preference || 'non_veg',
+          phone !== undefined ? String(phone).trim() : null,
+        ]
       );
     }
 
-    const h = parseFloat(height_cm) || 170;
-    const w = parseFloat(weight_kg) || 70;
-    const height_m = h / 100;
-    const bmi = height_m > 0 ? (w / (height_m * height_m)).toFixed(1) : 22.0;
-
-    await db.query(
-      `INSERT INTO client_profiles (client_id, age, gender, height_cm, weight_kg, bmi, fitness_goal, dietary_preference)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (client_id) DO UPDATE SET
-         age = COALESCE(EXCLUDED.age, client_profiles.age),
-         gender = COALESCE(EXCLUDED.gender, client_profiles.gender),
-         height_cm = COALESCE(EXCLUDED.height_cm, client_profiles.height_cm),
-         weight_kg = COALESCE(EXCLUDED.weight_kg, client_profiles.weight_kg),
-         bmi = COALESCE(EXCLUDED.bmi, client_profiles.bmi),
-         fitness_goal = COALESCE(EXCLUDED.fitness_goal, client_profiles.fitness_goal),
-         dietary_preference = COALESCE(EXCLUDED.dietary_preference, client_profiles.dietary_preference)`,
-      [userId, parseInt(age) || 25, gender || 'male', h, w, bmi, fitness_goal || 'muscle_gain', dietary_preference || 'non_veg']
-    );
-
-    return res.json({ message: 'Profile updated successfully in database', bmi, height_cm: h, weight_kg: w });
+    return res.json({
+      message: 'Profile updated successfully in database',
+      bmi,
+      height_cm: h,
+      weight_kg: w,
+      avatar_url: finalAvatar !== undefined ? finalAvatar : undefined,
+    });
   } catch (error) {
     console.error(`[updateProfile Error] ${error.message}`);
     return res.status(500).json({ message: 'Failed to update profile' });
