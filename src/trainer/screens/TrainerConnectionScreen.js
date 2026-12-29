@@ -19,6 +19,35 @@ import { AuthContext } from '../../context/AuthContext';
 import client from '../../api/client';
 import CoachReferenceChat from '../components/CoachReferenceChat';
 import ExerciseDetailModal from '../../components/ExerciseDetailModal';
+import SearchableDropdown from '../components/SearchableDropdown';
+
+const ROUTINE_TITLE_OPTIONS = [
+  'Push Pull Legs — Strength',
+  'Upper / Lower Split',
+  'Full Body Beginner',
+  'Fat Loss Strength & Cardio',
+  'Muscle Gain Hypertrophy',
+  'Athletic Conditioning',
+  'Core & Mobility Focus',
+];
+
+const DAY_NAME_OPTIONS = [
+  'Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'Day 6', 'Day 7',
+  'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday',
+];
+
+const MUSCLE_OPTIONS = [
+  'Chest', 'Quadriceps', 'Hamstrings', 'Glutes', 'Lats', 'Middle Back',
+  'Lower Back', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Abdominals',
+  'Calves', 'Traps', 'Adductors', 'Abductors', 'Neck',
+];
+
+const SET_OPTIONS = ['1', '2', '3', '4', '5', '6'];
+
+const REP_OPTIONS = [
+  '6-8 reps', '8-10 reps', '10-12 reps', '12-15 reps', '15-20 reps',
+  '5 reps', '30 sec', '45 sec', '60 sec', 'AMRAP', 'To Failure',
+];
 
 const createEmptyExercise = () => ({
   id: `ex_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
@@ -66,7 +95,41 @@ const TrainerConnectionScreen = () => {
   const [workoutCompletions, setWorkoutCompletions] = useState([]);
   const [dietCompletions, setDietCompletions] = useState([]);
   const [inspectedExercise, setInspectedExercise] = useState(null);
+  const [libraryOptions, setLibraryOptions] = useState([]);
+  const [libraryLoading, setLibraryLoading] = useState(false);
   const [loadingPlans, setLoadingPlans] = useState(false);
+
+  const loadExercisesForMuscle = useCallback(async (muscleFilter = '', searchText = '') => {
+    setLibraryLoading(true);
+    try {
+      const params = new URLSearchParams();
+      params.set('limit', '60');
+      if (muscleFilter && muscleFilter.trim()) {
+        // Take first muscle keyword if user typed e.g. "Chest & Triceps"
+        const primary = muscleFilter.split(/[&,/+]/)[0].trim();
+        params.set('muscle', primary);
+      }
+      if (searchText && searchText.trim()) {
+        params.set('q', searchText.trim());
+      }
+      const res = await client.get(`/exercises?${params.toString()}`);
+      const list = Array.isArray(res?.data?.data) ? res.data.data : [];
+      setLibraryOptions(
+        list.map((ex) => ({
+          id: ex.id,
+          label: ex.name,
+          value: ex.name,
+          subtitle: `${ex.muscle_group || ''}${ex.equipment ? ` · ${ex.equipment}` : ''}`,
+          image: ex.media_url || (Array.isArray(ex.images) ? ex.images[0] : null),
+          raw: ex,
+        }))
+      );
+    } catch {
+      setLibraryOptions([]);
+    } finally {
+      setLibraryLoading(false);
+    }
+  }, []);
 
   // Custom Workout Builder State
   const [workoutTitle, setWorkoutTitle] = useState('');
@@ -414,7 +477,7 @@ const TrainerConnectionScreen = () => {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={{ paddingTop: insets.top + 64, paddingBottom: 120 }}
+      contentContainerStyle={{ paddingTop: insets.top + 64, paddingBottom: 170 }}
       keyboardShouldPersistTaps="handled"
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
     >
@@ -591,12 +654,12 @@ const TrainerConnectionScreen = () => {
                   <Text style={styles.cardSub}>Create day-wise exercises for {selectedClient?.name}</Text>
 
                   <Text style={styles.label}>Routine Title</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="e.g., Push Pull Legs — Strength"
-                    placeholderTextColor={colors.textMuted}
+                  <SearchableDropdown
                     value={workoutTitle}
                     onChangeText={setWorkoutTitle}
+                    options={ROUTINE_TITLE_OPTIONS}
+                    placeholder="e.g., Push Pull Legs — Strength"
+                    modalTitle="Select Routine Title"
                   />
 
                   <Text style={styles.label}>Focus / Notes</Text>
@@ -616,19 +679,22 @@ const TrainerConnectionScreen = () => {
                           <Ionicons name="trash-outline" size={18} color="#FF5252" />
                         </TouchableOpacity>
                       </View>
-                      <TextInput
-                        style={styles.inputCompact}
-                        placeholder="Day Name (e.g., Monday)"
-                        placeholderTextColor={colors.textMuted}
+                      <SearchableDropdown
+                        compact
                         value={day.day_name}
                         onChangeText={(v) => updateDayField(dIdx, 'day_name', v)}
+                        options={DAY_NAME_OPTIONS}
+                        placeholder="Day Name (e.g., Monday)"
+                        modalTitle="Select Day Name"
                       />
-                      <TextInput
-                        style={styles.inputCompact}
-                        placeholder="Muscle Focus (e.g., Chest & Triceps)"
-                        placeholderTextColor={colors.textMuted}
+                      <SearchableDropdown
+                        compact
                         value={day.focus}
                         onChangeText={(v) => updateDayField(dIdx, 'focus', v)}
+                        options={MUSCLE_OPTIONS}
+                        placeholder="Muscle Focus (e.g., Chest)"
+                        modalTitle="Select Muscle Focus"
+                        filterLabel="Filters exercise dropdown below"
                       />
 
                       {day.exercises.map((ex, eIdx) => (
@@ -641,27 +707,58 @@ const TrainerConnectionScreen = () => {
                               </TouchableOpacity>
                             )}
                           </View>
-                          <TextInput
-                            style={styles.inputCompact}
-                            placeholder="Exercise Name (e.g., Bench Press)"
-                            placeholderTextColor={colors.textMuted}
+                          <SearchableDropdown
+                            compact
                             value={ex.name}
                             onChangeText={(v) => updateExerciseField(dIdx, eIdx, 'name', v)}
+                            options={libraryOptions}
+                            loading={libraryLoading}
+                            placeholder={day.focus ? `Pick ${day.focus} exercise...` : 'Exercise Name (e.g., Bench Press)'}
+                            modalTitle="Pick Exercise"
+                            filterLabel={day.focus ? `Filtered by: ${day.focus}` : 'Showing all 921 exercises'}
+                            onOpen={() => loadExercisesForMuscle(day.focus, ex.name)}
+                            onSearchChange={(q) => loadExercisesForMuscle(day.focus, q)}
+                            onSelect={(item) => {
+                              const chosenName = item?.value || item?.label || '';
+                              updateExerciseField(dIdx, eIdx, 'name', chosenName);
+                              if (item?.raw?.muscle_group) {
+                                updateExerciseField(dIdx, eIdx, 'muscle_group', item.raw.muscle_group);
+                              }
+                              if (item?.raw?.media_url) {
+                                updateExerciseField(dIdx, eIdx, 'media_url', item.raw.media_url);
+                              }
+                              if (Array.isArray(item?.raw?.images)) {
+                                updateExerciseField(dIdx, eIdx, 'images', item.raw.images);
+                              }
+                              if (item?.raw?.instructions && !ex.instructions) {
+                                updateExerciseField(
+                                  dIdx,
+                                  eIdx,
+                                  'instructions',
+                                  String(item.raw.instructions).split('\n')[0].slice(0, 120)
+                                );
+                              }
+                            }}
                           />
                           <View style={styles.rowGap}>
-                            <TextInput
-                              style={[styles.inputCompact, { flex: 1 }]}
-                              placeholder="Sets (e.g., 4)"
-                              placeholderTextColor={colors.textMuted}
+                            <SearchableDropdown
+                              compact
+                              containerStyle={{ flex: 1 }}
                               value={ex.sets}
                               onChangeText={(v) => updateExerciseField(dIdx, eIdx, 'sets', v)}
+                              options={SET_OPTIONS}
+                              placeholder="Sets"
+                              modalTitle="Select Sets"
+                              keyboardType="number-pad"
                             />
-                            <TextInput
-                              style={[styles.inputCompact, { flex: 1.4 }]}
-                              placeholder="Reps (e.g., 8-10 reps)"
-                              placeholderTextColor={colors.textMuted}
+                            <SearchableDropdown
+                              compact
+                              containerStyle={{ flex: 1.4 }}
                               value={ex.reps}
                               onChangeText={(v) => updateExerciseField(dIdx, eIdx, 'reps', v)}
+                              options={REP_OPTIONS}
+                              placeholder="Reps"
+                              modalTitle="Select Reps"
                             />
                           </View>
                           <TextInput
@@ -687,7 +784,7 @@ const TrainerConnectionScreen = () => {
                   </TouchableOpacity>
 
                   <TouchableOpacity style={[styles.actionBtn, assigningWorkout && { opacity: 0.6 }]} onPress={handleAssignWorkout} disabled={assigningWorkout}>
-                    {assigningWorkout ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={styles.actionBtnText}>Publish Custom Workout to Client</Text>}
+                    {assigningWorkout ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={styles.actionBtnText}>Publish Workout Plan</Text>}
                   </TouchableOpacity>
                 </View>
               </View>
