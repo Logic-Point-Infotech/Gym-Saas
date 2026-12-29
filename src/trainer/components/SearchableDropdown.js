@@ -1,5 +1,5 @@
 // src/trainer/components/SearchableDropdown.js
-// Combined text input + searchable scrollable dropdown modal (cross-platform Android & iOS).
+// Combined text input + live inline autocomplete suggestions + full searchable dropdown modal.
 import React, { useState, useMemo } from 'react';
 import {
   View,
@@ -33,6 +33,7 @@ export default function SearchableDropdown({
 }) {
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [query, setQuery] = useState('');
 
   const normalizedOptions = useMemo(() => {
@@ -40,6 +41,18 @@ export default function SearchableDropdown({
       typeof opt === 'string' ? { label: opt, value: opt } : opt
     );
   }, [options]);
+
+  const inlineSuggestions = useMemo(() => {
+    const q = String(value || '').trim().toLowerCase();
+    if (!q || !focused) return [];
+    return normalizedOptions
+      .filter(
+        (o) =>
+          String(o.label || '').toLowerCase().includes(q) ||
+          String(o.subtitle || '').toLowerCase().includes(q)
+      )
+      .slice(0, 6);
+  }, [normalizedOptions, value, focused]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -52,9 +65,15 @@ export default function SearchableDropdown({
   }, [normalizedOptions, query]);
 
   const handleOpen = () => {
+    setFocused(false);
     setQuery(value || '');
     setOpen(true);
     if (onOpen) onOpen();
+  };
+
+  const handleInlineText = (txt) => {
+    if (onChangeText) onChangeText(txt);
+    if (onSearchChange) onSearchChange(txt);
   };
 
   const handleQueryChange = (txt) => {
@@ -68,27 +87,63 @@ export default function SearchableDropdown({
     } else if (onChangeText) {
       onChangeText(item.value ?? item.label);
     }
+    setFocused(false);
     setOpen(false);
   };
 
   return (
-    <View style={[styles.wrap, compact && styles.wrapCompact, containerStyle]}>
-      <TextInput
-        style={[styles.input, compact && styles.inputCompact]}
-        placeholder={placeholder}
-        placeholderTextColor={colors.textMuted}
-        value={value}
-        onChangeText={onChangeText}
-        keyboardType={keyboardType}
-      />
-      <TouchableOpacity
-        style={styles.chevronBtn}
-        onPress={handleOpen}
-        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-      >
-        <Ionicons name="chevron-down" size={18} color={colors.accent} />
-      </TouchableOpacity>
+    <View style={[styles.outer, containerStyle]}>
+      <View style={[styles.wrap, compact && styles.wrapCompact]}>
+        <TextInput
+          style={[styles.input, compact && styles.inputCompact]}
+          placeholder={placeholder}
+          placeholderTextColor={colors.textMuted}
+          value={value}
+          onChangeText={handleInlineText}
+          keyboardType={keyboardType}
+          onFocus={() => {
+            setFocused(true);
+            if (onOpen) onOpen();
+          }}
+          onBlur={() => setTimeout(() => setFocused(false), 180)}
+        />
+        <TouchableOpacity
+          style={styles.chevronBtn}
+          onPress={handleOpen}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Ionicons name="chevron-down" size={18} color={colors.accent} />
+        </TouchableOpacity>
+      </View>
 
+      {/* Live Inline Autocomplete Suggestions directly below input */}
+      {inlineSuggestions.length > 0 && (
+        <View style={styles.inlineBox}>
+          {inlineSuggestions.map((item, idx) => (
+            <TouchableOpacity
+              key={String(item.id || item.value || idx)}
+              style={[
+                styles.inlineRow,
+                idx === inlineSuggestions.length - 1 && { borderBottomWidth: 0 },
+              ]}
+              onPress={() => handlePick(item)}
+            >
+              {item.image ? (
+                <Image source={{ uri: item.image }} style={styles.inlineThumb} resizeMode="cover" />
+              ) : null}
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.inlineLabel} numberOfLines={1}>{item.label}</Text>
+                {item.subtitle ? (
+                  <Text style={styles.inlineSub} numberOfLines={1}>{item.subtitle}</Text>
+                ) : null}
+              </View>
+              <Ionicons name="return-down-back-outline" size={14} color={colors.textMuted} />
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
+      {/* Full Searchable Modal Dropdown */}
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
         <View style={styles.backdrop}>
           <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={() => setOpen(false)} />
@@ -176,6 +231,9 @@ export default function SearchableDropdown({
 }
 
 const styles = StyleSheet.create({
+  outer: {
+    marginBottom: 8,
+  },
   wrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -184,14 +242,12 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: colors.border,
-    marginBottom: 12,
     paddingRight: 8,
   },
   wrapCompact: {
     height: 40,
     backgroundColor: colors.surface,
     borderRadius: 8,
-    marginBottom: 8,
   },
   input: {
     flex: 1,
@@ -208,6 +264,38 @@ const styles = StyleSheet.create({
     padding: 4,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  inlineBox: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.accent + '66',
+    borderRadius: 10,
+    marginTop: 4,
+    overflow: 'hidden',
+  },
+  inlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  inlineThumb: {
+    width: 30,
+    height: 30,
+    borderRadius: 6,
+    backgroundColor: colors.background,
+  },
+  inlineLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.heading,
+  },
+  inlineSub: {
+    fontSize: 10.5,
+    color: colors.textSecondary,
   },
   backdrop: {
     flex: 1,

@@ -88,21 +88,24 @@ const updateProfile = async (req, res, next) => {
       return res.status(413).json({ message: 'Profile picture is too large. Please pick a smaller image.' });
     }
 
-    await db.query(
-      `UPDATE users
-       SET name = COALESCE(NULLIF(?, ''), name),
-           phone = COALESCE(?, phone),
-           avatar_url = CASE WHEN ? IS NOT NULL THEN ? ELSE avatar_url END,
-           updated_at = NOW()
-       WHERE id = ?`,
-      [
-        name !== undefined ? String(name).trim() : null,
-        phone !== undefined ? String(phone).trim() : null,
-        finalAvatar !== undefined ? finalAvatar : null,
-        finalAvatar !== undefined ? finalAvatar : null,
-        userId,
-      ]
-    );
+    const updates = ['updated_at = NOW()'];
+    const params = [];
+
+    if (name !== undefined && String(name).trim().length > 0) {
+      updates.push('name = ?');
+      params.push(String(name).trim());
+    }
+    if (phone !== undefined) {
+      updates.push('phone = ?');
+      params.push(String(phone).trim());
+    }
+    if (finalAvatar !== undefined && finalAvatar !== null) {
+      updates.push('avatar_url = ?');
+      params.push(String(finalAvatar));
+    }
+
+    params.push(userId);
+    await db.query(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, params);
 
     const role = String(req.user?.role || '').toLowerCase();
     if (role === 'trainer' || role === 'coach' || specialization !== undefined || experience_years !== undefined || bio !== undefined) {

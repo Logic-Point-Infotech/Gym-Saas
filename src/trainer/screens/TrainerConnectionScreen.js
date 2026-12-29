@@ -128,17 +128,15 @@ const TrainerConnectionScreen = () => {
   const loadExercisesForMuscle = useCallback(async (muscleFilter = '', searchText = '') => {
     setLibraryLoading(true);
     try {
-      const params = new URLSearchParams();
-      params.set('limit', '60');
-      if (muscleFilter && muscleFilter.trim()) {
-        // Take first muscle keyword if user typed e.g. "Chest & Triceps"
-        const primary = muscleFilter.split(/[&,/+]/)[0].trim();
-        params.set('muscle', primary);
+      const qs = ['limit=60'];
+      if (muscleFilter && String(muscleFilter).trim()) {
+        const primary = String(muscleFilter).split(/[&,/+]/)[0].trim();
+        qs.push(`muscle=${encodeURIComponent(primary)}`);
       }
-      if (searchText && searchText.trim()) {
-        params.set('q', searchText.trim());
+      if (searchText && String(searchText).trim()) {
+        qs.push(`q=${encodeURIComponent(String(searchText).trim())}`);
       }
-      const res = await client.get(`/exercises?${params.toString()}`);
+      const res = await client.get(`/exercises?${qs.join('&')}`);
       const list = Array.isArray(res?.data?.data) ? res.data.data : [];
       setLibraryOptions(
         list.map((ex) => ({
@@ -150,7 +148,8 @@ const TrainerConnectionScreen = () => {
           raw: ex,
         }))
       );
-    } catch {
+    } catch (err) {
+      console.warn('[Exercise Library Load Error]', err?.message);
       setLibraryOptions([]);
     } finally {
       setLibraryLoading(false);

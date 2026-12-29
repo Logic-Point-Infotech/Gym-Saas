@@ -21,7 +21,35 @@ const ProfileScreen = ({ navigation }) => {
   const [membership, setMembership] = useState(null);
   const [loading, setLoading] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
+  const [editProfileModal, setEditProfileModal] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
+
+  const handleOpenEditProfile = () => {
+    setEditName(user?.name || '');
+    setEditPhone(user?.phone || '');
+    setEditProfileModal(true);
+  };
+
+  const handleSaveClientProfile = async () => {
+    if (!editName.trim()) {
+      Alert.alert('Validation', 'Name cannot be empty.');
+      return;
+    }
+    setSavingProfile(true);
+    try {
+      await updateProfile({ name: editName.trim(), phone: editPhone.trim() });
+      setUser((prev) => ({ ...(prev || {}), name: editName.trim(), phone: editPhone.trim() }));
+      setEditProfileModal(false);
+      Alert.alert('Updated', 'Profile updated successfully.');
+    } catch (err) {
+      Alert.alert('Update Failed', err?.message || 'Unable to update profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const handlePickAvatar = async () => {
     try {
@@ -298,6 +326,14 @@ const ProfileScreen = ({ navigation }) => {
         </View>
 
         {/* Action Buttons */}
+        <TouchableOpacity
+          style={[styles.actionBtn, { backgroundColor: theme.surface, borderColor: theme.primary, marginBottom: 10 }]}
+          onPress={handleOpenEditProfile}
+        >
+          <Icon name="account-edit-outline" size={20} color={theme.primary} style={{ marginRight: 8 }} />
+          <Text style={[styles.actionBtnText, { color: theme.primary, fontWeight: 'bold' }]}>Edit Profile (Name & Phone)</Text>
+        </TouchableOpacity>
+
         <TouchableOpacity style={[styles.editBtn, { backgroundColor: theme.primary }]} onPress={() => setModalVisible(true)}>
           <Text style={[styles.editBtnText, { color: theme.onPrimary }]}>Edit Body Metrics</Text>
         </TouchableOpacity>
@@ -455,6 +491,46 @@ const ProfileScreen = ({ navigation }) => {
               </TouchableOpacity>
               <TouchableOpacity onPress={handleUpdateMetrics} style={[styles.saveBtn, { backgroundColor: theme.primary }]}>
                 <Text style={{ color: theme.onPrimary, fontWeight: 'bold' }}>Save Changes</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Edit Profile Modal (Name & Phone) */}
+      <Modal visible={editProfileModal} transparent animationType="slide" onRequestClose={() => setEditProfileModal(false)}>
+        <View style={styles.modalBg}>
+          <View style={[styles.modalContent, { backgroundColor: theme.surface }]}>
+            <Text style={[styles.modalTitle, { color: theme.heading }]}>Edit Profile</Text>
+            <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>FULL NAME</Text>
+            <TextInput
+              style={[styles.modalInput, { color: theme.heading, borderColor: theme.border }]}
+              value={editName}
+              onChangeText={setEditName}
+              placeholder="Full Name"
+              placeholderTextColor={theme.textSecondary}
+            />
+            <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>PHONE NUMBER</Text>
+            <TextInput
+              style={[styles.modalInput, { color: theme.heading, borderColor: theme.border }]}
+              value={editPhone}
+              onChangeText={setEditPhone}
+              placeholder="Phone Number"
+              placeholderTextColor={theme.textSecondary}
+              keyboardType="phone-pad"
+            />
+            <View style={styles.modalButtons}>
+              <TouchableOpacity onPress={() => setEditProfileModal(false)} style={styles.cancelBtn}>
+                <Text style={{ color: theme.textSecondary }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleSaveClientProfile}
+                disabled={savingProfile}
+                style={[styles.saveBtn, { backgroundColor: theme.primary }]}
+              >
+                <Text style={{ color: theme.onPrimary, fontWeight: 'bold' }}>
+                  {savingProfile ? 'Saving...' : 'Save'}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
