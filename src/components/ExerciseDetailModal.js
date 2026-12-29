@@ -32,11 +32,14 @@ export default function ExerciseDetailModal({ visible, exercise, onClose }) {
   const [loading, setLoading] = useState(false);
   const [frameIdx, setFrameIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
+  const [imgLoading, setImgLoading] = useState(false);
+  const [imgError, setImgError] = useState(false);
 
   useEffect(() => {
     if (!visible || !exercise) {
       setDetail(null);
       setFrameIdx(0);
+      setImgError(false);
       return;
     }
 
@@ -112,13 +115,24 @@ export default function ExerciseDetailModal({ visible, exercise, onClose }) {
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 16 }}>
             {/* Animated Start/End Form Preview */}
-            {currentImg ? (
+            {currentImg && !imgError ? (
               <View style={styles.imageCard}>
                 <Image
                   source={{ uri: currentImg }}
                   style={styles.previewImage}
                   resizeMode="contain"
+                  onLoadStart={() => setImgLoading(true)}
+                  onLoadEnd={() => setImgLoading(false)}
+                  onError={() => {
+                    setImgLoading(false);
+                    setImgError(true);
+                  }}
                 />
+                {imgLoading && (
+                  <View style={styles.imgLoaderOverlay}>
+                    <ActivityIndicator color={COLORS.accent} size="large" />
+                  </View>
+                )}
                 {images.length > 1 && (
                   <View style={styles.mediaControls}>
                     <TouchableOpacity
@@ -240,14 +254,24 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   imageCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: COLORS.bg,
     borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     overflow: 'hidden',
     marginBottom: 14,
   },
   previewImage: {
     width: '100%',
-    height: 210,
+    height: 220,
+    backgroundColor: COLORS.bg,
+  },
+  imgLoaderOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    bottom: 40,
+    backgroundColor: 'rgba(10,10,18,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   mediaControls: {
     flexDirection: 'row',
