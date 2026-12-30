@@ -224,26 +224,31 @@ const analyzeMealImage = async (req, res, next) => {
     const fileBuffer = fs.readFileSync(req.file.path);
     const mimeType = req.file.mimetype || 'image/jpeg';
 
-    const prompt = `Look carefully at this image. Identify every visible edible food or drink item (Indian and global dishes, breads, curries, snacks, chutneys, beverages).
-If there is NO food clearly visible in the image, respond with exactly: {"items": [], "summary": "No food detected"}
+    const prompt = `STRICT FOOD DETECTION CHECK:
+Look carefully at this image. Is there actual, OPENLY VISIBLE, edible food clearly sitting in view?
 
-Otherwise estimate realistic portion weights and nutrition macros based strictly on what you actually see in the photo. Respond with ONLY a single JSON object (no markdown, no code fences, no extra commentary) matching this structure (replace placeholders with real values):
-{"items":[{"name":"<actual dish name>","portion":"<estimated portion and grams>","calories":<number>,"protein_g":<number>,"carbs_g":<number>,"fat_g":<number>,"fiber_g":<number>,"confidence":<0.0 to 1.0>}],"summary":"<1 concise sentence about this meal>"}`;
+RULES (follow strictly):
+1. Empty plates, empty bowls, empty cups/glasses/mugs, closed containers, lunchboxes/tiffins, jars, bottles, wrappers, utensils, tables, hands, or unclear objects are NOT food.
+2. NEVER guess or imagine what might be inside a closed or opaque container.
+3. If there is NO clearly visible actual food, or you are not sure, respond with EXACTLY:
+{"has_food":false,"items":[],"summary":"No food detected"}
+4. Only if real food is clearly and unmistakably visible, return ONLY a single JSON object (no markdown fences, no extra text):
+{"has_food":true,"items":[{"name":"<exact visible dish name>","portion":"<estimated portion and grams>","calories":<number>,"protein_g":<number>,"carbs_g":<number>,"fat_g":<number>,"fiber_g":<number>,"confidence":<0.0 to 1.0>}],"summary":"<1 concise sentence about this meal>"}`;
 
-    const systemPrompt = 'You are an accurate food vision analyst. Identify foods conservatively (e.g. samosa vs dosa, pav bhaji vs dal). If no food is present, return an empty items array. Output valid JSON only.';
+    const systemPrompt = 'You are a strict food verification and nutrition vision analyst. Reject empty containers, closed boxes, plates, bowls, cups, and non-food objects by returning has_food=false and items=[]. Never hallucinate or guess hidden food. Output valid JSON only.';
 
     const rawOutput = await generateGemmaVision({
       imageBuffer: fileBuffer,
       mimeType,
       prompt,
       systemPrompt,
-      maxTokens: 1400,
-      temperature: 0.1,
+      maxTokens: 1200,
+      temperature: 0.0,
     });
 
     const parsed = extractJsonObject(rawOutput);
     if (!parsed) {
-      if (/no\s+food/i.test(String(rawOutput || ''))) {
+      if (/no\s+food|has_food["']?\s*:\s*false|empty\s+container|not\s+food/i.test(String(rawOutput || ''))) {
         return res.status(422).json({
           success: false,
           error_code: 'NO_FOOD_DETECTED',
@@ -257,9 +262,29 @@ Otherwise estimate realistic portion weights and nutrition macros based strictly
       });
     }
 
+    if (parsed.has_food === false) {
+      return res.status(422).json({
+        success: false,
+        error_code: 'NO_FOOD_DETECTED',
+        message: 'No food detected'
+      });
+    }
+
+    const NON_FOOD_PATTERN = /^(empty|none|n\/a|unknown|no food|nothing|container|plastic container|food container|bowl|empty bowl|plate|empty plate|dish|cup|mug|glass|bottle|jar|box|tiffin|lunchbox|lid|tray|pan|pot|utensil|spoon|fork|knife|table|napkin|wrapper|packet)$/i;
+    const MIN_VISION_CONFIDENCE = 0.65;
+
     const items = Array.isArray(parsed?.items)
-      ? parsed.items.filter(it => it && typeof it.name === 'string' && it.name.trim() && !/^</.test(it.name.trim()))
+      ? parsed.items.filter((it) => {
+          if (!it || typeof it.name !== 'string') return false;
+          const cleanName = it.name.trim();
+          if (!cleanName || /^</.test(cleanName)) return false;
+          if (NON_FOOD_PATTERN.test(cleanName)) return false;
+          const conf = Number.isFinite(Number(it.confidence)) ? Number(it.confidence) : 0;
+          if (conf < MIN_VISION_CONFIDENCE) return false;
+          return true;
+        })
       : [];
+
     if (items.length === 0) {
       return res.status(422).json({
         success: false,
