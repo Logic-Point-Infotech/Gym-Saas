@@ -10,6 +10,7 @@ import TrainerWorkoutsScreen from '../screens/TrainerWorkoutsScreen';
 import TrainerInsightsScreen from '../screens/TrainerInsightsScreen';
 import TrainerProfileScreen from '../screens/TrainerProfileScreen';
 import TopNavBar from '../components/TopNavBar';
+import AnimatedTabIcon from '../../components/AnimatedTabIcon';
 import { AIProvider } from '../context/AIContext';
 
 const Tab = createBottomTabNavigator();
@@ -29,6 +30,7 @@ export default function TrainerTabNavigator({ onSwitchRole }) {
         <Tab.Navigator
           screenOptions={({ route }) => ({
             headerShown: false,
+            animation: 'shift',
             tabBarShowLabel: true,
             tabBarHideOnKeyboard: true,
             tabBarActiveTintColor: colors.accent,
@@ -56,7 +58,11 @@ export default function TrainerTabNavigator({ onSwitchRole }) {
               else if (route.name === 'Insights') iconName = focused ? 'analytics' : 'analytics-outline';
               else if (route.name === 'Profile') iconName = focused ? 'person-circle' : 'person-circle-outline';
 
-              return <Ionicons name={iconName} size={size || 21} color={color} />;
+              return (
+                <AnimatedTabIcon focused={focused}>
+                  <Ionicons name={iconName} size={size || 21} color={color} />
+                </AnimatedTabIcon>
+              );
             },
           })}
         >

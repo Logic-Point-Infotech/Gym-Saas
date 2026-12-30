@@ -13,6 +13,7 @@ import TrainerScreen from '../screens/TrainerScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import MemberHistoryScreen from '../screens/MemberHistoryScreen';
 import { useTheme } from '../constants/ThemeContext';
+import AnimatedTabIcon from '../components/AnimatedTabIcon';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -43,7 +44,8 @@ const TabNavigator = () => {
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
-        tabBarIcon: ({ color, size }) => {
+        animation: 'shift',
+        tabBarIcon: ({ focused, color, size }) => {
           let iconName;
           if (route.name === 'Home') iconName = 'view-dashboard';
           else if (route.name === 'Nutrition') iconName = 'food-apple';
@@ -52,7 +54,11 @@ const TabNavigator = () => {
           else if (route.name === 'Trainer') iconName = 'account-tie';
           else if (route.name === 'Profile') iconName = 'account';
 
-          return <Icon name={iconName} size={size || 22} color={color} />;
+          return (
+            <AnimatedTabIcon focused={focused}>
+              <Icon name={iconName} size={size || 22} color={color} />
+            </AnimatedTabIcon>
+          );
         },
         tabBarActiveTintColor: theme.primary,
         tabBarInactiveTintColor: theme.textSecondary,

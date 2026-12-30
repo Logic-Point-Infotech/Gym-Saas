@@ -16,10 +16,24 @@ export const validateEmail = (email) => {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
 };
 
+export const getPasswordChecks = (password) => {
+  const s = String(password || '');
+  return {
+    length: s.length >= 8,
+    upper: /[A-Z]/.test(s),
+    lower: /[a-z]/.test(s),
+    digit: /\d/.test(s),
+    symbol: /[^A-Za-z0-9]/.test(s),
+  };
+};
+
 export const validatePassword = (password) => {
-  if (!password || String(password).length < 8) {
-    return 'Password must be at least 8 characters long.';
-  }
+  const checks = getPasswordChecks(password);
+  if (!checks.length) return 'Password must be at least 8 characters long.';
+  if (!checks.upper) return 'Password must include at least one uppercase letter (A-Z).';
+  if (!checks.lower) return 'Password must include at least one lowercase letter (a-z).';
+  if (!checks.digit) return 'Password must include at least one number (0-9).';
+  if (!checks.symbol) return 'Password must include at least one symbol (e.g. !@#$%).';
   return null;
 };
 

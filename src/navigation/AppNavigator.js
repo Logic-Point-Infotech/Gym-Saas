@@ -46,12 +46,18 @@ const AppNavigator = () => {
 
   // 4. Client Authenticated Flow
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
+    <Stack.Navigator
+      screenOptions={{
+        headerShown: false,
+        animation: 'slide_from_right',
+        animationDuration: 240,
+      }}
+    >
       <Stack.Screen name="Main" component={TabNavigator} />
       <Stack.Screen
         name="Notifications"
         component={NotificationsScreen}
-        options={{ headerShown: true, title: 'Notifications' }}
+        options={{ headerShown: true, title: 'Notifications', animation: 'fade_from_bottom' }}
       />
       <Stack.Screen
         name="HealthReport"
