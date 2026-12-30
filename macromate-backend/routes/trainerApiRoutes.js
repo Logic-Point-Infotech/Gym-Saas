@@ -915,14 +915,29 @@ router.post('/trainer/recruit-client', protect, async (req, res) => {
       }
     }
 
-    // Link via upsert (handles re-recruiting former clients cleanly)
-    await db.query(
-      `INSERT INTO trainer_allocations (trainer_id, client_id, is_active, allocated_at, unallocated_at)
-       VALUES (?, ?, TRUE, NOW(), NULL)
-       ON CONFLICT (trainer_id, client_id)
-       DO UPDATE SET is_active = TRUE, allocated_at = NOW(), unallocated_at = NULL`,
+    // Link via explicit check + update/insert (trainer_allocations.id has no default & no unique (trainer_id, client_id) constraint)
+    const [existingPair] = await db.query(
+      `SELECT id FROM trainer_allocations
+       WHERE trainer_id = ? AND client_id = ?
+       ORDER BY allocated_at DESC
+       LIMIT 1`,
       [trainerId, targetClient.id]
     );
+    if (existingPair && existingPair.length > 0) {
+      await db.query(
+        `UPDATE trainer_allocations
+         SET is_active = TRUE, allocated_at = NOW(), unallocated_at = NULL
+         WHERE id = ?`,
+        [existingPair[0].id]
+      );
+    } else {
+      const allocId = generateCuid();
+      await db.query(
+        `INSERT INTO trainer_allocations (id, trainer_id, client_id, is_active, allocated_at, unallocated_at)
+         VALUES (?, ?, ?, TRUE, NOW(), NULL)`,
+        [allocId, trainerId, targetClient.id]
+      );
+    }
 
     // Notify client
     await db.query(
