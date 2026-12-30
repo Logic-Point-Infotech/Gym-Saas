@@ -21,6 +21,7 @@ import client from '../../api/client';
 import CoachReferenceChat from '../components/CoachReferenceChat';
 import ExerciseDetailModal from '../../components/ExerciseDetailModal';
 import SearchableDropdown from '../components/SearchableDropdown';
+import HealthVitalsCard from '../../components/HealthVitalsCard';
 
 const ROUTINE_TITLE_OPTIONS = [
   'Push Pull Legs — Strength',
@@ -95,6 +96,7 @@ const TrainerConnectionScreen = () => {
   const [assignedDiet, setAssignedDiet] = useState(null);
   const [workoutCompletions, setWorkoutCompletions] = useState([]);
   const [dietCompletions, setDietCompletions] = useState([]);
+  const [clientVitals, setClientVitals] = useState(null);
   const [inspectedExercise, setInspectedExercise] = useState(null);
   const [libraryOptions, setLibraryOptions] = useState([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
@@ -215,12 +217,13 @@ const TrainerConnectionScreen = () => {
     }
     setLoadingPlans(true);
     try {
-      const [msgRes, workoutRes, dietRes, wCompRes, dCompRes] = await Promise.all([
+      const [msgRes, workoutRes, dietRes, wCompRes, dCompRes, vitalsRes] = await Promise.all([
         client.get(`/messages/${clientId}`).catch(() => null),
         client.get(`/workout/client/${clientId}`).catch(() => null),
         client.get(`/diet/client/${clientId}`).catch(() => null),
         client.get(`/workout/completions?client_id=${clientId}`).catch(() => null),
         client.get(`/diet/completions?client_id=${clientId}`).catch(() => null),
+        client.get(`/health/vitals?client_id=${clientId}`).catch(() => null),
       ]);
 
       setMessages(Array.isArray(msgRes?.data?.data) ? msgRes.data.data : []);
@@ -233,6 +236,7 @@ const TrainerConnectionScreen = () => {
 
       setWorkoutCompletions(Array.isArray(wCompRes?.data?.items) ? wCompRes.data.items : []);
       setDietCompletions(Array.isArray(dCompRes?.data?.items) ? dCompRes.data.items : []);
+      setClientVitals(vitalsRes?.data || null);
     } catch (err) {
       console.warn('[Fetch Client Workspace Warning]', err.message);
     } finally {
@@ -587,6 +591,23 @@ const TrainerConnectionScreen = () => {
                 </Text>
               </TouchableOpacity>
             ))}
+          </View>
+
+          {/* Client Health Vitals (Steps, HR, Sleep, Burn) */}
+          <View style={{ marginHorizontal: -4, marginTop: 12 }}>
+            <HealthVitalsCard
+              vitals={clientVitals}
+              editable={false}
+              theme={{
+                surface: colors.surface,
+                background: colors.background,
+                border: colors.border,
+                primary: colors.accent,
+                heading: colors.heading,
+                textSecondary: colors.textSecondary,
+                onPrimary: colors.onPrimary,
+              }}
+            />
           </View>
 
           {/* SECTION CONTENT */}

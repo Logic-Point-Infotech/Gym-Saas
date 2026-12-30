@@ -14,6 +14,8 @@ import { getNotifications } from '../api/notificationApi';
 import CalorieRing from '../components/CalorieRing';
 import MacroCard from '../components/MacroCard';
 import GymLogo from '../components/GymLogo';
+import ProgressCharts from '../components/ProgressCharts';
+import HealthVitalsCard from '../components/HealthVitalsCard';
 import client from '../api/client';
 import { STORAGE_KEYS, safeParseJson, safeFormatFoods } from '../utils/helpers';
 import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
@@ -37,6 +39,8 @@ const HomeScreen = ({ navigation }) => {
   const [data, setData] = useState({ profile: null, nutrition: null, workoutHistory: [], membership: null });
   const [dailyTips, setDailyTips] = useState([]);
   const [unreadNotifs, setUnreadNotifs] = useState(0);
+  const [progressData, setProgressData] = useState(null);
+  const [vitalsData, setVitalsData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -49,13 +53,15 @@ const HomeScreen = ({ navigation }) => {
 
   const fetchData = async () => {
     try {
-      const [profile, nutrition, workoutHistory, membership, tipsRes, notifsRes] = await Promise.all([
+      const [profile, nutrition, workoutHistory, membership, tipsRes, notifsRes, progRes, vitalsRes] = await Promise.all([
         getProfile().catch(() => null),
         getTodayLog().catch(() => null),
         getWorkoutHistory().catch(() => []),
         getCurrentMembership().catch(() => null),
         client.get('/tips/daily?role=client').catch(() => null),
-        getNotifications().catch(() => [])
+        getNotifications().catch(() => []),
+        client.get('/profile/progress').catch(() => null),
+        client.get('/health/vitals').catch(() => null),
       ]);
       setData({ profile, nutrition, workoutHistory: workoutHistory || [], membership });
       if (Array.isArray(tipsRes?.data?.tips)) {
@@ -64,6 +70,8 @@ const HomeScreen = ({ navigation }) => {
       if (Array.isArray(notifsRes)) {
         setUnreadNotifs(notifsRes.filter((n) => !n.is_read).length);
       }
+      if (progRes?.data) setProgressData(progRes.data);
+      if (vitalsRes?.data) setVitalsData(vitalsRes.data);
       setError('');
     } catch (err) {
       setError(err.message);
@@ -266,6 +274,17 @@ const HomeScreen = ({ navigation }) => {
           <MacroCard label="Fat" value={`${data.nutrition?.total_fat || 0}g`} color={theme.warning} />
         </View>
       </View>
+
+      {/* Health Vitals & Smartwatch Sync */}
+      <HealthVitalsCard
+        vitals={vitalsData}
+        editable
+        onUpdated={fetchData}
+        theme={theme}
+      />
+
+      {/* Progress Since Joining Charts */}
+      <ProgressCharts progress={progressData} theme={theme} />
 
       {/* Daily Coaching Tip */}
       <View style={[styles.tipCard, { backgroundColor: theme.surface, borderColor: theme.border, borderLeftColor: theme.primary }]}>

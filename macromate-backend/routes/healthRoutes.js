@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { getHealthMetrics, logHealthMetrics, uploadBloodReport } = require('../controllers/healthController');
+const { getVitals, upsertVitals } = require('../controllers/progressVitalsController');
 const { protect } = require('../middlewares/authMiddleware');
 
 const storage = multer.diskStorage({
@@ -53,6 +54,8 @@ const upload = multer({
 
 router.get('/metrics', protect, getHealthMetrics);
 router.post('/metrics', protect, logHealthMetrics);
+router.get('/vitals', protect, getVitals);
+router.post('/vitals', protect, upsertVitals);
 router.post('/blood-report', protect, upload.single('blood_report'), uploadBloodReport);
 
 module.exports = router;
