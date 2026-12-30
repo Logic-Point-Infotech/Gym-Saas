@@ -2,6 +2,8 @@
 const express = require('express');
 const router = express.Router();
 const {
+  getAvailableGyms,
+  joinGym,
   getPlans,
   getCurrentMembership,
   selectMembership,
@@ -10,6 +12,8 @@ const {
 } = require('../controllers/membershipController');
 const { protect } = require('../middlewares/authMiddleware');
 
+router.get('/gyms', getAvailableGyms);
+router.post('/join-gym', protect, joinGym);
 router.get('/plans', getPlans);
 router.get('/current', protect, getCurrentMembership);
 router.post('/select', protect, selectMembership);

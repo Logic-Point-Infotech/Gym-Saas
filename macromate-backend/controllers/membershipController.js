@@ -2,20 +2,125 @@
 const db = require('../config/db');
 const crypto = require('crypto');
 
-// Dynamic Membership Plans query from Database (scoped by gym_id if supplied)
+// Public Gym Directory for unrecruited clients (filtered by city/search, excludes internal test/isolation gyms)
+const getAvailableGyms = async (req, res) => {
+  try {
+    const city = String(req.query.city || '').trim();
+    const search = String(req.query.search || '').trim();
+
+    const conditions = [
+      `UPPER(COALESCE(g.status, 'ACTIVE')) = 'ACTIVE'`,
+      `g.id NOT LIKE 'gym_test_%'`,
+      `LOWER(g.name) NOT LIKE '%isolation%'`,
+      `g.id <> 'gym_mumbai_001'`,
+      `g.id <> 'gym_mumbai_01'`,
+      `g.id <> 'gym_pune_02'`,
+    ];
+    const params = [];
+
+    if (city && city.toLowerCase() !== 'all') {
+      conditions.push(`(LOWER(COALESCE(g.city, '')) LIKE ? OR LOWER(COALESCE(g.address, '')) LIKE ?)`);
+      const likeCity = `%${city.toLowerCase()}%`;
+      params.push(likeCity, likeCity);
+    }
+
+    if (search) {
+      conditions.push(`(LOWER(g.name) LIKE ? OR LOWER(COALESCE(g.city, '')) LIKE ? OR LOWER(COALESCE(g.address, '')) LIKE ?)`);
+      const likeSearch = `%${search.toLowerCase()}%`;
+      params.push(likeSearch, likeSearch, likeSearch);
+    }
+
+    const [rows] = await db.query(
+      `SELECT g.id, g.name, g.city, g.state, g.address, g.phone, g.logo_url,
+              (SELECT COUNT(*)::int FROM membership_plans mp WHERE mp.gym_id = g.id) AS plan_count
+       FROM gyms g
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY g.name ASC`,
+      params
+    );
+
+    // Derive clean city list for filter chips
+    const citySet = new Set();
+    for (const g of rows || []) {
+      const c = String(g.city || '').trim();
+      if (c) citySet.add(c);
+      else if (g.address) {
+        const lower = String(g.address).toLowerCase();
+        if (lower.includes('pune')) citySet.add('Pune');
+        else if (lower.includes('mumbai')) citySet.add('Mumbai');
+        else if (lower.includes('delhi')) citySet.add('Delhi');
+        else if (lower.includes('bangalore') || lower.includes('bengaluru')) citySet.add('Bengaluru');
+      }
+    }
+
+    return res.json({
+      success: true,
+      count: (rows || []).length,
+      cities: Array.from(citySet).sort(),
+      data: rows || [],
+    });
+  } catch (err) {
+    console.error(`[getAvailableGyms Error] ${err.message}`);
+    return res.status(500).json({ success: false, message: 'Failed to load available gyms.' });
+  }
+};
+
+// Join a gym selected from the directory
+const joinGym = async (req, res) => {
+  try {
+    const userId = req.user ? req.user.id : null;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Unauthorized session' });
+    }
+    const gymId = String(req.body?.gym_id || '').trim();
+    if (!gymId) {
+      return res.status(400).json({ success: false, message: 'Please select a gym to join.' });
+    }
+
+    const [gymRows] = await db.query(
+      `SELECT id, name, city, state, address, logo_url, status FROM gyms WHERE id = ? LIMIT 1`,
+      [gymId]
+    );
+    const gym = gymRows?.[0];
+    if (!gym || String(gym.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
+      return res.status(404).json({ success: false, message: 'Selected gym is not available.' });
+    }
+
+    await db.query(`UPDATE users SET gym_id = ? WHERE id = ?`, [gym.id, userId]);
+
+    await db.query(
+      `INSERT INTO notifications (user_id, title, message, is_read, sent_at)
+       VALUES (?, ?, ?, FALSE, NOW())`,
+      [userId, 'Joined Gym', `You joined ${gym.name}. Select a membership plan to unlock full gym access.`]
+    ).catch(() => {});
+
+    return res.json({
+      success: true,
+      message: `Welcome to ${gym.name}! You can now view and select their membership plans.`,
+      gym,
+    });
+  } catch (err) {
+    console.error(`[joinGym Error] ${err.message}`);
+    return res.status(500).json({ success: false, message: 'Failed to join gym.' });
+  }
+};
+
+// Dynamic Membership Plans query from Database (strictly scoped by gym_id)
 const getPlans = async (req, res, next) => {
   try {
-    const gymId = req.query.gym_id;
-    let queryStr = 'SELECT * FROM membership_plans';
-    let params = [];
-
-    if (gymId) {
-      queryStr += ' WHERE gym_id = ?';
-      params.push(gymId);
+    const gymId = String(req.query.gym_id || '').trim();
+    if (!gymId) {
+      return res.json({
+        count: 0,
+        data: [],
+        message: 'Select a gym first to view its membership plans.',
+      });
     }
-    queryStr += ' ORDER BY price ASC';
 
-    const [rows] = await db.query(queryStr, params).catch(err => {
+    const [rows] = await db.query(
+      'SELECT * FROM membership_plans WHERE gym_id = ? ORDER BY price ASC',
+      [gymId]
+    ).catch(err => {
       console.warn(`[getPlans Warning] ${err.message}`);
       return [[]];
     });
@@ -324,6 +429,8 @@ const getPaymentStatus = async (req, res) => {
 };
 
 module.exports = {
+  getAvailableGyms,
+  joinGym,
   getPlans,
   getCurrentMembership,
   selectMembership,

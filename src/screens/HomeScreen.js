@@ -117,18 +117,18 @@ const HomeScreen = ({ navigation }) => {
   const hasRecentActivity = hasMeals || hasWorkouts;
 
   const assignedCoachName = data.profile?.trainer_name || data.membership?.trainer_name || data.profile?.trainerName;
+  const hasActiveGymMembership = !!(data.membership && String(data.membership.status).toLowerCase() === 'active');
 
   const getCoachStatusLabel = () => {
+    if (assignedCoachName) return assignedCoachName;
     switch (accountState) {
-      case CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_ASSIGNED:
-        return assignedCoachName || 'Assigned Personal Coach';
       case CLIENT_ACCOUNT_STATES.ACTIVE_WITH_TRAINER_UNASSIGNED:
         return 'No Coach / Not Assigned';
       case CLIENT_ACCOUNT_STATES.ACTIVE_WITHOUT_TRAINER:
         return 'No Coach';
       case CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE:
       default:
-        return 'Membership Inactive';
+        return 'No Coach';
     }
   };
 
@@ -209,19 +209,21 @@ const HomeScreen = ({ navigation }) => {
         >
           <View style={styles.membershipHeader}>
             <View style={styles.membershipTitleRow}>
-              <Icon name="crown" size={20} color={theme.primary} />
+              <Icon name="crown" size={20} color={hasActiveGymMembership ? theme.primary : theme.warning} />
               <Text style={[styles.membershipTier, { color: theme.heading }]} numberOfLines={1}>
-                {data.membership?.plan_name || (accountState === CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE ? 'No Active Plan' : 'Active Membership')}
+                {hasActiveGymMembership
+                  ? (data.membership?.plan_name || 'Active Membership')
+                  : (!isRecruited ? 'No Gym Joined' : 'No Active Plan')}
               </Text>
             </View>
             <View style={[styles.statusBadge, {
-              backgroundColor: accountState !== CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE ? theme.success + '22' : theme.warning + '22',
-              borderColor: accountState !== CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE ? theme.success : theme.warning
+              backgroundColor: hasActiveGymMembership ? theme.success + '22' : theme.warning + '22',
+              borderColor: hasActiveGymMembership ? theme.success : theme.warning
             }]}>
               <Text style={[styles.statusText, {
-                color: accountState !== CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE ? theme.success : theme.warning
+                color: hasActiveGymMembership ? theme.success : theme.warning
               }]}>
-                {accountState !== CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE ? 'ACTIVE' : 'INACTIVE'}
+                {hasActiveGymMembership ? 'ACTIVE' : (!isRecruited ? 'NO GYM' : 'INACTIVE')}
               </Text>
             </View>
           </View>
@@ -231,7 +233,7 @@ const HomeScreen = ({ navigation }) => {
               Coach: <Text style={{ color: theme.primary, fontWeight: 'bold' }}>{getCoachStatusLabel()}</Text>
             </Text>
             <Text style={[styles.metaText, { color: theme.textSecondary, flexShrink: 1 }]} numberOfLines={1}>
-              Gym: {data.profile?.gym_name || data.profile?.gymName || 'VyayamAI Studio'}
+              Gym: {isRecruited ? (data.profile?.gym_name || data.profile?.gymName || 'Joined Gym') : 'Not Joined'}
             </Text>
           </View>
 
@@ -246,8 +248,19 @@ const HomeScreen = ({ navigation }) => {
             </TouchableOpacity>
           )}
 
-          {/* Action prompt if membership inactive */}
-          {accountState === CLIENT_ACCOUNT_STATES.MEMBERSHIP_INACTIVE && (
+          {/* Action prompt if client has no gym joined yet */}
+          {!isRecruited && (
+            <TouchableOpacity
+              style={[styles.actionPromptBtn, { backgroundColor: theme.primary, borderColor: theme.primary }]}
+              onPress={() => navigation.navigate('Memberships')}
+            >
+              <Icon name="map-search-outline" size={18} color={theme.onPrimary} />
+              <Text style={[styles.actionPromptText, { color: theme.onPrimary }]}>Find a Gym in Your City</Text>
+            </TouchableOpacity>
+          )}
+
+          {/* Action prompt if gym joined but membership inactive */}
+          {isRecruited && !hasActiveGymMembership && (
             <TouchableOpacity
               style={[styles.actionPromptBtn, { backgroundColor: theme.primary, borderColor: theme.primary }]}
               onPress={() => navigation.navigate('Memberships')}
