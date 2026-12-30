@@ -14,6 +14,7 @@ import ProfileScreen from '../screens/ProfileScreen';
 import MemberHistoryScreen from '../screens/MemberHistoryScreen';
 import { useTheme } from '../constants/ThemeContext';
 import AnimatedTabIcon from '../components/AnimatedTabIcon';
+import FloatingGlassTabBar from '../components/FloatingGlassTabBar';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -43,6 +44,13 @@ const TabNavigator = () => {
 
   return (
     <Tab.Navigator
+      tabBar={(props) => (
+        <FloatingGlassTabBar
+          {...props}
+          activeTintColor={theme.primary}
+          inactiveTintColor={theme.textSecondary}
+        />
+      )}
       screenOptions={({ route }) => ({
         animation: 'shift',
         tabBarIcon: ({ focused, color, size }) => {

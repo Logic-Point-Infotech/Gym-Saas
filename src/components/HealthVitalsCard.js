@@ -17,6 +17,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import client from '../api/client';
+import CountUpNumber from './CountUpNumber';
+import ParticleBurst from './ParticleBurst';
 import {
   isHealthConnectSupported,
   syncTodayFromHealthConnect,
@@ -47,6 +49,7 @@ export default function HealthVitalsCard({ vitals, editable = false, onUpdated, 
   const [source, setSource] = useState('Health Connect');
   const [saving, setSaving] = useState(false);
   const [syncingDevice, setSyncingDevice] = useState(false);
+  const [burstTrigger, setBurstTrigger] = useState(0);
 
   const openModal = () => {
     setSteps(latest?.steps != null ? String(latest.steps) : '');
@@ -91,6 +94,7 @@ export default function HealthVitalsCard({ vitals, editable = false, onUpdated, 
       });
 
       setModalOpen(false);
+      setBurstTrigger((n) => n + 1);
       if (onUpdated) onUpdated();
       Alert.alert(
         'Synced from Health Connect',
@@ -127,6 +131,7 @@ export default function HealthVitalsCard({ vitals, editable = false, onUpdated, 
         source,
       });
       setModalOpen(false);
+      setBurstTrigger((n) => n + 1);
       if (onUpdated) onUpdated();
       Alert.alert('Vitals Updated', 'Your health vitals have been synced and shared with your coach.');
     } catch (err) {
@@ -158,15 +163,24 @@ export default function HealthVitalsCard({ vitals, editable = false, onUpdated, 
         )}
       </View>
 
+      <ParticleBurst trigger={burstTrigger} radius={58} style={{ top: '42%' }} />
       <View style={styles.grid}>
         <View style={[styles.tile, { backgroundColor: bg, borderColor: border }]}>
           <Icon name="shoe-print" size={18} color={accent} />
-          <Text style={[styles.val, { color: heading }]}>{latest?.steps != null ? Number(latest.steps).toLocaleString() : '—'}</Text>
+          {latest?.steps != null ? (
+            <CountUpNumber value={latest.steps} style={[styles.val, { color: heading }]} />
+          ) : (
+            <Text style={[styles.val, { color: heading }]}>—</Text>
+          )}
           <Text style={[styles.lbl, { color: muted }]}>STEPS</Text>
         </View>
         <View style={[styles.tile, { backgroundColor: bg, borderColor: border }]}>
           <Icon name="heart-pulse" size={18} color="#FF5252" />
-          <Text style={[styles.val, { color: heading }]}>{latest?.heart_rate_bpm ? `${latest.heart_rate_bpm}` : '—'}</Text>
+          {latest?.heart_rate_bpm != null ? (
+            <CountUpNumber value={latest.heart_rate_bpm} style={[styles.val, { color: heading }]} />
+          ) : (
+            <Text style={[styles.val, { color: heading }]}>—</Text>
+          )}
           <Text style={[styles.lbl, { color: muted }]}>BPM</Text>
         </View>
         <View style={[styles.tile, { backgroundColor: bg, borderColor: border }]}>
@@ -176,7 +190,11 @@ export default function HealthVitalsCard({ vitals, editable = false, onUpdated, 
         </View>
         <View style={[styles.tile, { backgroundColor: bg, borderColor: border }]}>
           <Icon name="fire" size={18} color="#FF9800" />
-          <Text style={[styles.val, { color: heading }]}>{latest?.calories_burned ? `${latest.calories_burned}` : '—'}</Text>
+          {latest?.calories_burned != null ? (
+            <CountUpNumber value={latest.calories_burned} style={[styles.val, { color: heading }]} />
+          ) : (
+            <Text style={[styles.val, { color: heading }]}>—</Text>
+          )}
           <Text style={[styles.lbl, { color: muted }]}>BURN</Text>
         </View>
       </View>

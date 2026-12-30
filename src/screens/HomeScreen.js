@@ -16,6 +16,7 @@ import MacroCard from '../components/MacroCard';
 import GymLogo from '../components/GymLogo';
 import ProgressCharts from '../components/ProgressCharts';
 import HealthVitalsCard from '../components/HealthVitalsCard';
+import FadeInView from '../components/FadeInView';
 import client from '../api/client';
 import { STORAGE_KEYS, safeParseJson, safeFormatFoods } from '../utils/helpers';
 import { getClientAccountState, CLIENT_ACCOUNT_STATES } from '../utils/membershipState';
@@ -259,41 +260,49 @@ const HomeScreen = ({ navigation }) => {
       )}
 
       {/* Daily Progress Calorie Ring Card */}
-      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <Text style={[styles.cardTitle, { color: theme.heading }]}>Today's Nutrition Progress</Text>
-        <View style={styles.ringContainer}>
-          <CalorieRing
-            calories={consumedKcal}
-            target={targetKcal}
-            progress={progress}
-          />
+      <FadeInView delay={0}>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Text style={[styles.cardTitle, { color: theme.heading }]}>Today's Nutrition Progress</Text>
+          <View style={styles.ringContainer}>
+            <CalorieRing
+              calories={consumedKcal}
+              target={targetKcal}
+              progress={progress}
+            />
+          </View>
+          <View style={styles.macroRow}>
+            <MacroCard label="Prot" value={`${data.nutrition?.total_protein || 0}g`} color={theme.success} />
+            <MacroCard label="Carb" value={`${data.nutrition?.total_carbs || 0}g`} color={theme.primary} />
+            <MacroCard label="Fat" value={`${data.nutrition?.total_fat || 0}g`} color={theme.warning} />
+          </View>
         </View>
-        <View style={styles.macroRow}>
-          <MacroCard label="Prot" value={`${data.nutrition?.total_protein || 0}g`} color={theme.success} />
-          <MacroCard label="Carb" value={`${data.nutrition?.total_carbs || 0}g`} color={theme.primary} />
-          <MacroCard label="Fat" value={`${data.nutrition?.total_fat || 0}g`} color={theme.warning} />
-        </View>
-      </View>
+      </FadeInView>
 
       {/* Health Vitals & Smartwatch Sync */}
-      <HealthVitalsCard
-        vitals={vitalsData}
-        editable
-        onUpdated={fetchData}
-        theme={theme}
-      />
+      <FadeInView delay={70}>
+        <HealthVitalsCard
+          vitals={vitalsData}
+          editable
+          onUpdated={fetchData}
+          theme={theme}
+        />
+      </FadeInView>
 
       {/* Progress Since Joining Charts */}
-      <ProgressCharts progress={progressData} theme={theme} />
+      <FadeInView delay={140}>
+        <ProgressCharts progress={progressData} theme={theme} />
+      </FadeInView>
 
       {/* Daily Coaching Tip */}
-      <View style={[styles.tipCard, { backgroundColor: theme.surface, borderColor: theme.border, borderLeftColor: theme.primary }]}>
-        <Icon name="lightbulb-outline" size={20} color={theme.primary} style={{ marginTop: 2 }} />
-        <View style={styles.tipContent}>
-          <Text style={[styles.tipTitle, { color: theme.primary }]}>TODAY'S TIP</Text>
-          <Text style={[styles.tipText, { color: theme.textPrimary }]}>{tipOfDay}</Text>
+      <FadeInView delay={210}>
+        <View style={[styles.tipCard, { backgroundColor: theme.surface, borderColor: theme.border, borderLeftColor: theme.primary }]}>
+          <Icon name="lightbulb-outline" size={20} color={theme.primary} style={{ marginTop: 2 }} />
+          <View style={styles.tipContent}>
+            <Text style={[styles.tipTitle, { color: theme.primary }]}>TODAY'S TIP</Text>
+            <Text style={[styles.tipText, { color: theme.textPrimary }]}>{tipOfDay}</Text>
+          </View>
         </View>
-      </View>
+      </FadeInView>
 
       {/* Recent Activity Section */}
       <View style={styles.section}>
@@ -336,7 +345,7 @@ const HomeScreen = ({ navigation }) => {
         )}
       </View>
 
-      <View style={{ height: Math.max(insets.bottom, 16) + 28 }} />
+      <View style={{ height: Math.max(insets.bottom, 16) + 92 }} />
     </ScrollView>
   );
 };

@@ -3,6 +3,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Svg, { Rect, Line, Path, Circle, Text as SvgText } from 'react-native-svg';
+import CountUpNumber from './CountUpNumber';
 
 export default function ProgressCharts({ progress, theme }) {
   if (!progress) return null;
@@ -56,15 +57,15 @@ export default function ProgressCharts({ progress, theme }) {
       {/* KPI Summary Row */}
       <View style={styles.kpiRow}>
         <View style={[styles.kpiCard, { backgroundColor: surface, borderColor: border }]}>
-          <Text style={[styles.kpiVal, { color: accent }]}>{daysJoined}</Text>
+          <CountUpNumber value={daysJoined} style={[styles.kpiVal, { color: accent }]} />
           <Text style={[styles.kpiLbl, { color: muted }]}>DAYS</Text>
         </View>
         <View style={[styles.kpiCard, { backgroundColor: surface, borderColor: border }]}>
-          <Text style={[styles.kpiVal, { color: success }]}>{totalWorkouts}</Text>
+          <CountUpNumber value={totalWorkouts} style={[styles.kpiVal, { color: success }]} />
           <Text style={[styles.kpiLbl, { color: muted }]}>WORKOUTS</Text>
         </View>
         <View style={[styles.kpiCard, { backgroundColor: surface, borderColor: border }]}>
-          <Text style={[styles.kpiVal, { color: heading }]}>{totalMeals}</Text>
+          <CountUpNumber value={totalMeals} style={[styles.kpiVal, { color: heading }]} />
           <Text style={[styles.kpiLbl, { color: muted }]}>MEALS</Text>
         </View>
         <View style={[styles.kpiCard, { backgroundColor: surface, borderColor: border }]}>

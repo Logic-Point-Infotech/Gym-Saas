@@ -11,6 +11,7 @@ import TrainerInsightsScreen from '../screens/TrainerInsightsScreen';
 import TrainerProfileScreen from '../screens/TrainerProfileScreen';
 import TopNavBar from '../components/TopNavBar';
 import AnimatedTabIcon from '../../components/AnimatedTabIcon';
+import FloatingGlassTabBar from '../../components/FloatingGlassTabBar';
 import { AIProvider } from '../context/AIContext';
 
 const Tab = createBottomTabNavigator();
@@ -28,6 +29,13 @@ export default function TrainerTabNavigator({ onSwitchRole }) {
       <View style={{ flex: 1, backgroundColor: colors.background }}>
         <TopNavBar onSwitchRole={onSwitchRole} />
         <Tab.Navigator
+          tabBar={(props) => (
+            <FloatingGlassTabBar
+              {...props}
+              activeTintColor={colors.accent}
+              inactiveTintColor={colors.textSecondary}
+            />
+          )}
           screenOptions={({ route }) => ({
             headerShown: false,
             animation: 'shift',
